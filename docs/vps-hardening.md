@@ -190,20 +190,74 @@ Ver `docs/backup-sop.md` y `docs/contingency-production-plan.md`.
   - Cola de impresión con FAILED/ABANDONED.
   - Conversaciones escaladas > umbral.
 
-## 3. Script automatizado
+## 3. Scripts de hardening
+
+Cuatro scripts cubren el host. Todos son idempotentes: se pueden volver a correr sin efectos colaterales.
+
+| Script | Qué aplica |
+| --- | --- |
+| `scripts/harden-vps.sh` | Actualizaciones, NTP, unattended-upgrades, SSH, fail2ban, sysctl |
+| `scripts/install-access-hardening.sh` | Sudo sin contraseña para la cuenta de operación y drop-in de sshd (sin root, sin contraseña) |
+| `scripts/install-host-config.sh` | `/etc/docker/daemon.json`, límites de BuildKit y tope de journald |
+| `scripts/configure-firewall.sh` | UFW: 22 y 3000 solo por Tailscale, 80/443 cerrados, UDP 41641 para conexión directa |
+
+### 3.1 Orden de aplicación
 
 ```bash
-sudo /opt/la-verdu/scripts/harden-vps.sh
+# 1. Configuración de contenedores y logs (no corta el servicio: live-restore)
+sudo ./scripts/install-host-config.sh
+
+# 2. Firewall. Antes de habilitar UFW, dejar armado un rollback por si se
+#    pierde el acceso:  nohup bash -c 'sleep 300; ufw --force disable' &
+sudo EXPOSE_API_TAILSCALE=true ./scripts/configure-firewall.sh
+
+# 3. Acceso. Instala primero el sudo sin contraseña, verifica que funciona y
+#    recién entonces deshabilita el login de root.
+sudo ./scripts/install-access-hardening.sh
+
+# 4. Confirmar el cambio de acceso dentro de la ventana de rollback
+sudo touch /var/lib/la-verdu/ssh-hardening-confirmed
 ```
 
-Ver `scripts/harden-vps.sh`.
+`install-access-hardening.sh` se niega a aplicar el drop-in de sshd si la cuenta de operación no tiene sudo sin contraseña: deshabilitar root sin una vía de elevación deja el host inaccesible. Verifica además los valores efectivos con `sshd -T`, porque un drop-in anterior en el orden de carga gana (sshd usa el primer valor que obtiene para cada directiva).
 
-## 4. Verificación
+### 3.2 Firewall: puertos públicos
+
+Por defecto el script **no** abre 80/443. La topología de producción publica HTTP por un túnel de Cloudflare saliente y el admin escucha en `127.0.0.1`, así que nada en el host escucha en 80/443. Se abren solo con `ALLOW_PUBLIC_WEB=true`, por ejemplo si se pone Caddy a terminar TLS en el propio VPS.
+
+UFW permite UDP 41641 para que Tailscale use conexión directa; sin esa regla todo el tráfico cae al relay DERP y cada sesión SSH o de base de datos toma el camino lento.
+
+## 4. Configuración aplicada (staging, `giacatec-01`)
+
+Estado verificado del VPS de staging al momento de escribir esta guía:
+
+| Componente | Valor aplicado |
+| --- | --- |
+| Docker | `log-opts` 10 MB x 3, `live-restore` activo, GC de build con piso de 500 MB |
+| BuildKit | `max-parallelism = 1` (`/etc/docker/buildkitd.toml`) más `docker-buildx` instalado |
+| Journal | `SystemMaxUse=200M`, `SystemMaxFileSize=50M` |
+| Swap | 1,5 GB de swapfile (builds de `npm ci` + `tsc` en 1 vCPU / 1 GB) |
+| UFW | 22 y 3000 solo por `tailscale0`; 3000 denegado en público; 80/443 cerrados; UDP 41641 abierto |
+| SSH | `PermitRootLogin no`, `PasswordAuthentication no`, `MaxAuthTries 3` |
+| Acceso | `owl` por llave sobre Tailscale, con `sudo` sin contraseña |
+| systemd | Los contenedores **no** son unidades systemd: los supervisa Docker con `restart: unless-stopped` |
+
+Notas operativas del host:
+
+- `/opt/la-verdu` **no es un clon de git**: el despliegue copia archivos y deja la revisión en `.deployed-revision`.
+- El override de staging (`/opt/la-verdu/stage.tailscale.yml`) vive solo en el VPS, no en el repositorio.
+- Las imágenes se construyen en el propio VPS. Con `max-parallelism = 1` y 1,5 GB de swap el build no debería tumbar el stack, pero compite por CPU con la API.
+
+## 5. Verificación
 
 ```bash
 # SSH
-sudo sshd -t
-sudo systemctl status sshd
+# sshd usa el primer valor que obtiene: hay que mirar los efectivos, no el archivo
+sudo sshd -T | grep -E '^(permitrootlogin|passwordauthentication|pubkeyauthentication)'
+sudo systemctl status ssh
+
+# Acceso como cuenta de operación
+ssh owl@<host> 'sudo -n true && echo ok'
 
 # Fail2ban
 sudo fail2ban-client status
@@ -211,22 +265,29 @@ sudo fail2ban-client status
 # UFW
 sudo ufw status verbose
 
+# Docker y journal
+sudo docker info --format '{{.LoggingDriver}}'
+sudo docker ps --format '{{.Names}} {{.Status}}'
+sudo journalctl --disk-usage
+
 # Unattended upgrades
 sudo unattended-upgrade --dry-run
 
 # Tailscale
 tailscale status
+tailscale ping <host>   # debe decir "direct", no via DERP
 ```
 
-## 5. Checklist de mantenimiento periódico
+## 6. Checklist de mantenimiento periódico
 
-- [ ] Semanal: revisar logs (`journalctl -u la-verdu --since "7 days ago"`).
+- [ ] Semanal: revisar logs (`sudo journalctl -u docker --since "7 days ago"` o `docker compose logs`).
 - [ ] Semanal: verificar backups y restore drill.
 - [ ] Mensual: actualizar paquetes (`apt update && apt upgrade`).
 - [ ] Mensual: revisar usuarios y claves SSH.
+- [ ] Mensual o si el disco crece: `sudo ./scripts/docker-maintenance.sh` (reclama caché de build y capas huérfanas).
 - [ ] Trimestral: rotar secretos.
 - [ ] Trimestral: probar rollback de migración.
 
 ---
 
-**Última actualización:** 2026-11-05
+**Última actualización:** 2026-12-02
