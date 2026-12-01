@@ -47,13 +47,17 @@ log() { echo "[host-config] $*"; }
 fail() { echo "[host-config] ERROR: $*" >&2; exit 1; }
 warn() { echo "[host-config] WARN: $*" >&2; }
 
+usage() {
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"
+}
+
 for arg in "$@"; do
   case "$arg" in
     --docker-only) APPLY_JOURNALD=false ;;
     --journald-only) APPLY_DOCKER=false ;;
     --dry-run) DRY_RUN=true ;;
     -h | --help)
-      sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      usage
       exit 0
       ;;
     *) fail "unknown argument: $arg" ;;

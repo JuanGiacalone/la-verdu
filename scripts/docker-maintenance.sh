@@ -26,6 +26,10 @@ DRY_RUN=false
 log() { echo "[docker-maintenance] $*"; }
 fail() { echo "[docker-maintenance] ERROR: $*" >&2; exit 1; }
 
+usage() {
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep-storage)
@@ -38,7 +42,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h | --help)
-      sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      usage
       exit 0
       ;;
     *) fail "unknown argument: $1" ;;

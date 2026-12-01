@@ -1,0 +1,15 @@
+# La Verdu operator account, rendered by scripts/install-access-hardening.sh.
+#
+# The placeholder is replaced with OPERATOR_USER, so the sudoers rule and the
+# sshd hardening always describe the same account. Passwordless sudo is
+# required because root SSH is removed: without it the operator account cannot
+# administer the host.
+#
+# A rule restricted to a single command is NOT enough. The installer proves
+# general elevation by running an arbitrary command as this account with
+# prompts disabled, and refuses to disable root login if that fails.
+#
+# The account is typically in the docker group, so this grants no privilege it
+# did not effectively have.
+
+__OPERATOR_USER__ ALL=(ALL) NOPASSWD:ALL
