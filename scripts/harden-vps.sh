@@ -4,15 +4,24 @@
 # This script applies safe, idempotent hardening steps:
 #   - System update
 #   - Unattended security upgrades
-#   - SSH hardening (disable password, root login)
 #   - Fail2ban
 #   - Basic sysctl network hardening
 #   - Timezone/NTP
+#   - SSH hardening (only without --skip-ssh; the validated drop-in from
+#     install-access-hardening.sh is preferred)
 #
 # It does NOT modify firewall (use configure-firewall.sh) or Tailscale.
 #
 # Usage:
 #   sudo ./scripts/harden-vps.sh
+#   sudo ./scripts/harden-vps.sh --skip-upgrade --skip-ssh
+#
+# Flags:
+#   --skip-upgrade    do not run the full `apt-get upgrade`
+#   --skip-ssh        do not touch sshd here; SSH is owned by
+#                     install-access-hardening.sh (a validated drop-in)
+#   --skip-services   do not disable bluetooth/cups/avahi
+#   --skip-fail2ban   do not install or configure fail2ban
 #
 # Optional env:
 #   SSH_PORT           (default 22)
@@ -26,19 +35,41 @@ log() { echo "[harden] $*"; }
 fail() { echo "[harden] ERROR: $*" >&2; exit 1; }
 warn() { echo "[harden] WARN: $*" >&2; }
 
-if [ "$(id -u)" -ne 0 ]; then
-  fail "this script must run as root (use sudo)"
-fi
-
 SSH_PORT="${SSH_PORT:-22}"
 TIMEZONE="${TIMEZONE:-America/Argentina/Buenos_Aires}"
 INSTALL_FAIL2BAN="${INSTALL_FAIL2BAN:-true}"
 ENABLE_UNATTENDED="${ENABLE_UNATTENDED:-true}"
 
+SKIP_UPGRADE=false
+SKIP_SSH=false
+SKIP_SERVICES=false
+
+for arg in "$@"; do
+  case "$arg" in
+    --skip-upgrade) SKIP_UPGRADE=true ;;
+    --skip-ssh) SKIP_SSH=true ;;
+    --skip-services) SKIP_SERVICES=true ;;
+    --skip-fail2ban) INSTALL_FAIL2BAN=false ;;
+    -h | --help)
+      awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"
+      exit 0
+      ;;
+    *) fail "unknown argument: $arg" ;;
+  esac
+done
+
+if [ "$(id -u)" -ne 0 ]; then
+  fail "this script must run as root (use sudo)"
+fi
+
 # ---------- system update ----------
-log "Updating system packages..."
-apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq
+if [ "$SKIP_UPGRADE" = "true" ]; then
+  log "Skipping the full system upgrade (--skip-upgrade)."
+else
+  log "Updating system packages..."
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq
+fi
 
 # ---------- timezone & NTP ----------
 log "Setting timezone to $TIMEZONE..."
@@ -68,6 +99,9 @@ EOF
 fi
 
 # ---------- SSH hardening ----------
+if [ "$SKIP_SSH" = "true" ]; then
+  log "Skipping sshd changes (--skip-ssh): use install-access-hardening.sh."
+else
 log "Hardening SSH..."
 SSHD_CONFIG="/etc/ssh/sshd_config"
 # Backup
@@ -92,11 +126,12 @@ set_ssh "ClientAliveCountMax" "2"
 
 # Validate and restart
 if sshd -t 2>/dev/null; then
-  systemctl restart sshd 2>/dev/null || systemctl restart ssh 2>/dev/null || true
-  log "SSH hardened and restarted."
+  systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+  log "SSH hardened and reloaded."
 else
   warn "sshd config validation failed; restoring backup."
   cp "${SSHD_CONFIG}.bak."* "$SSHD_CONFIG" 2>/dev/null || true
+fi
 fi
 
 # ---------- fail2ban ----------
@@ -112,6 +147,10 @@ logpath = /var/log/auth.log
 maxretry = 3
 bantime = 3600
 findtime = 600
+# SSH is reachable only through Tailscale (configure-firewall.sh pins 22 to
+# tailscale0). Banning a tailnet address therefore locks the operator out of
+# the host with no way back in. Local and tailnet sources are never banned.
+ignoreip = 127.0.0.1/8 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48
 EOF
   systemctl enable fail2ban >/dev/null 2>&1 || true
   systemctl restart fail2ban >/dev/null 2>&1 || true
@@ -136,10 +175,14 @@ EOF
 sysctl --system >/dev/null 2>&1 || true
 
 # ---------- disable unnecessary services ----------
-log "Disabling unnecessary services..."
-for svc in bluetooth cups avahi-daemon; do
-  systemctl disable --now "$svc" >/dev/null 2>&1 || true
-done
+if [ "$SKIP_SERVICES" = "true" ]; then
+  log "Skipping service disabling (--skip-services)."
+else
+  log "Disabling unnecessary services..."
+  for svc in bluetooth cups avahi-daemon; do
+    systemctl disable --now "$svc" >/dev/null 2>&1 || true
+  done
+fi
 
 # ---------- cleanup ----------
 apt-get autoremove -y -qq >/dev/null 2>&1 || true
