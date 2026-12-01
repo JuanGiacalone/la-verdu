@@ -8,7 +8,7 @@ Checklist y procedimiento para asegurar el VPS que corre La Verdu (perfil B / Co
 
 - [ ] SSH solo con clave pública (`PasswordAuthentication no`).
 - [ ] Root login deshabilitado (`PermitRootLogin no`).
-- [ ] Usuario no-root para administración (`laverdu`).
+- [ ] Usuario no-root para administración (`owl` en el VPS de staging) con sudo sin contraseña.
 - [ ] Tailscale instalado y SSH restringido a la tailnet (ver `docs/tailscale-vps-access.md`).
 - [ ] Fail2ban activo para SSH.
 
@@ -22,7 +22,7 @@ Checklist y procedimiento para asegurar el VPS que corre La Verdu (perfil B / Co
 ### Red
 
 - [ ] Firewall UFW activo (ver `scripts/configure-firewall.sh`).
-- [ ] Solo puertos 80/443 públicos.
+- [ ] 80/443 cerrados al público (el túnel de Cloudflare es saliente). Se abren solo con `ALLOW_PUBLIC_WEB=true`.
 - [ ] SSH (22) solo por Tailscale (o cerrado al público).
 - [ ] API (3000) solo por Tailscale (si se usa print-agent).
 - [ ] PostgreSQL (5432) solo localhost.
@@ -87,8 +87,10 @@ ClientAliveCountMax 2
 ```
 
 ```bash
-sudo systemctl restart sshd
+sudo systemctl reload ssh
 ```
+
+El servicio se llama `ssh` en Ubuntu, no `sshd`. Con `reload` alcanza: no hace falta cortar las sesiones abiertas.
 
 ### 2.4 Fail2ban
 
@@ -192,32 +194,39 @@ Ver `docs/backup-sop.md` y `docs/contingency-production-plan.md`.
 
 ## 3. Scripts de hardening
 
-Cuatro scripts cubren el host. Todos son idempotentes: se pueden volver a correr sin efectos colaterales.
+Cuatro scripts cubren el host. Todos son idempotentes en el sentido de que se pueden volver a correr sin dejar el sistema en un estado distinto del que ya tenía; `install-access-hardening.sh` no reescribe nada ni recarga sshd cuando el estado ya está aplicado y los valores efectivos son correctos.
 
 | Script | Qué aplica |
 | --- | --- |
-| `scripts/harden-vps.sh` | Actualizaciones, NTP, unattended-upgrades, SSH, fail2ban, sysctl |
+| `scripts/harden-vps.sh` | Actualizaciones del sistema, NTP, unattended-upgrades, fail2ban, sysctl |
 | `scripts/install-access-hardening.sh` | Sudo sin contraseña para la cuenta de operación y drop-in de sshd (sin root, sin contraseña) |
 | `scripts/install-host-config.sh` | `/etc/docker/daemon.json`, límites de BuildKit y tope de journald |
 | `scripts/configure-firewall.sh` | UFW: 22 y 3000 solo por Tailscale, 80/443 cerrados, UDP 41641 para conexión directa |
 
+Guía de uso detallada de cada script, con verificación y rollback: [`docs/scripts-sop.md`](scripts-sop.md).
+
 ### 3.1 Orden de aplicación
 
 ```bash
-# 1. Configuración de contenedores y logs (no corta el servicio: live-restore)
+# 1. Paquetes, fail2ban y sysctl. No cambia el acceso SSH.
+sudo ./scripts/harden-vps.sh
+
+# 2. Configuración de contenedores y logs (no corta el servicio: live-restore)
 sudo ./scripts/install-host-config.sh
 
-# 2. Firewall. Antes de habilitar UFW, dejar armado un rollback por si se
+# 3. Firewall. Antes de habilitar UFW, dejar armado un rollback por si se
 #    pierde el acceso:  nohup bash -c 'sleep 300; ufw --force disable' &
 sudo EXPOSE_API_TAILSCALE=true ./scripts/configure-firewall.sh
 
-# 3. Acceso. Instala primero el sudo sin contraseña, verifica que funciona y
+# 4. Acceso. Instala primero el sudo sin contraseña, verifica que funciona y
 #    recién entonces deshabilita el login de root.
 sudo ./scripts/install-access-hardening.sh
 
-# 4. Confirmar el cambio de acceso dentro de la ventana de rollback
+# 5. Confirmar el cambio de acceso dentro de la ventana de rollback
 sudo touch /var/lib/la-verdu/ssh-hardening-confirmed
 ```
+
+El orden importa: el paso 4 deja el host sin login de root, así que los pasos anteriores tienen que estar verificados antes. `harden-vps.sh` va primero porque sólo instala paquetes y ajustes de kernel, sin tocar el método de acceso.
 
 `install-access-hardening.sh` se niega a aplicar el drop-in de sshd si la cuenta de operación no tiene sudo sin contraseña: deshabilitar root sin una vía de elevación deja el host inaccesible. Verifica además los valores efectivos con `sshd -T`, porque un drop-in anterior en el orden de carga gana (sshd usa el primer valor que obtiene para cada directiva).
 

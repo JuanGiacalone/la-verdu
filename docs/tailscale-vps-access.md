@@ -75,7 +75,7 @@ En la consola de Tailscale (https://login.tailscale.com/admin/acls), definir qui
 
 ## 4. Integración con La Verdu
 
-- El VPS sigue exponiendo solo 443 (HTTPS) al público para el webhook de WhatsApp y el admin.
+- El VPS **no necesita exponer 80/443**: el túnel de Cloudflare es saliente y publica el webhook y el admin a través del dominio. `scripts/configure-firewall.sh` los deja cerrados por defecto.
 - SSH (22), Coolify, DB, métricas y print-agent admin quedan accesibles solo por Tailscale.
 - El print-agent del local se conecta al VPS por el dominio público (WSS 443), no necesita Tailscale (aunque podría usarlo para mayor seguridad).
 - Backups offsite no se ven afectados.
@@ -146,9 +146,10 @@ sudo ALLOW_SSH_PUBLIC=true /opt/la-verdu/scripts/configure-firewall.sh
 
 El script:
 - Deniega entrada por defecto, permite salida.
-- Abre 80/443 públicamente.
+- Deja 80/443 cerrados salvo `ALLOW_PUBLIC_WEB=true` (el túnel de Cloudflare es saliente y no los necesita).
 - SSH: solo en `tailscale0` si Tailscale está activo; si no, públicamente (con advertencia).
 - API (3000): solo en `tailscale0` si `EXPOSE_API_TAILSCALE=true`; si no, denegado.
+- Permite UDP 41641 para que Tailscale mantenga conexión directa en vez del relay DERP.
 - Habilita UFW.
 
 ```bash

@@ -159,7 +159,7 @@ Diferencias clave con perfil B:
 - [ ] Secretos en variables de entorno, no en código.
 - [ ] `.env` no está en git (verificar `.gitignore`).
 - [ ] PostgreSQL solo acepta conexiones locales.
-- [ ] Firewall: solo puertos 22 (SSH), 80, 443 abiertos.
+- [ ] Firewall: solo los puertos que el despliegue necesite. La topología del túnel no requiere 80/443 públicos; 22 y 3000 van atados a Tailscale.
 - [ ] SSH con clave pública, password deshabilitado.
 - [ ] Backups cifrados y en ubicación separada.
 - [ ] Logs no contienen datos personales en claro.
@@ -232,7 +232,7 @@ El VPS necesita, además de la aplicación, configuración a nivel de sistema qu
 | Necesidad | Cómo se aplica |
 | --- | --- |
 | Rotación de logs de contenedores, `live-restore`, GC de build | `sudo ./scripts/install-host-config.sh` |
-| Límites de BuildKit para no agotar la memoria al construir | incluido en el script anterior |
+| Límite de concurrencia de BuildKit y swap ampliado para que un build no agote la memoria | incluido en el script anterior |
 | Tope del journal | incluido en el script anterior |
 | Firewall (SSH solo por Tailscale) | `sudo EXPOSE_API_TAILSCALE=true ./scripts/configure-firewall.sh` |
 | Acceso sin root y sin contraseña | `sudo ./scripts/install-access-hardening.sh` |

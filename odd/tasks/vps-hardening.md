@@ -20,6 +20,8 @@ S6. Observed host facts that the work must respect: live compose project `la-ver
 
 S7. Constraint: nothing in this change may break the running stack, the Cloudflare tunnel, or Tailscale access. Every step is verified against `/health/ready` on the Tailscale address before the next starts, and the SSH lockdown (S4) runs last with a dead-man rollback window.
 
+S8. User request, verbatim: "I would like to have a general manual of all the scripts in the repo, with their usage with high detail like a SOP where a person or an agent can troubleshoot or redeploy this app easily." Deliverable: one SOP document covering every script under `scripts/`, detailed enough for a person or an agent to redeploy or troubleshoot without reading the source.
+
 ## Tasks
 
 | ID | Spec | Route | Commit |
@@ -32,6 +34,9 @@ S7. Constraint: nothing in this change may break the running stack, the Cloudfla
 | T6 | S4, S7 | inline: harden sshd (no root, no password) with verification window, confirm `owl` access before root is removed | `feat(scripts): harden operator access with sudo and sshd drop-in` |
 | T7 | S6 | inline: remove leftover install junk from `/opt/la-verdu`, verify stack unchanged | — (host only) |
 | T8 | S1 | inline: document applied host state in `docs/vps-hardening.md` + `docs/deployment-production.md` | `docs(ops): document applied VPS host hardening` |
+| T9 | S8 | worker: write `docs/scripts-sop.md`, the SOP for every script in `scripts/` | `docs(ops): add the scripts SOP manual` |
+| T10 | S4 | inline: apply fail2ban and sysctl from `harden-vps.sh` on the host | folded into T9's commit |
+| T11 | S7 | inline: stop fail2ban from banning tailnet addresses (self-lockout) and recover host access | folded into T9's commit |
 
 ## Log
 
@@ -64,3 +69,13 @@ L13 (evidence, T6): verified from fresh connections — `owl` key login plus `su
 L14 (evidence, T7): `/opt/la-verdu` contained three junk files from a botched scripted install (a `less` help dump saved as `e` and `e64`, and a `journalctl` dump named `_integration_installed" = "" ]; then`). Removed; the stack was unaffected. Also learned the deploy directory is **not** a git checkout — deploys copy files and record `.deployed-revision`.
 
 L15 (contract change): `configure-firewall.sh` now leaves 80/443 closed by default (`ALLOW_PUBLIC_WEB=true` reopens them). Nothing on the host listens on 80/443 — the Cloudflare tunnel is outbound and the admin binds to `127.0.0.1` — so the old default was pure attack surface.
+
+L16 (delivery shape): the branch is based on `origin/dev`, not `master`. Our change is 4 commits and 721 changed lines (702 insertions, 19 deletions) across 12 files, each commit under 400 authored lines. The branch also inherits 17 commits that `dev` already had ahead of `master`, which is why a whole-branch diff against `master` looks much larger. Any pull request for this work targets `dev`.
+
+L17 (verbatim user request, after the hardening was applied): "I would like to have a general manual of all the scripts in the repo, with their usage with high detail like a SOP where a person or an agent can troubleshoot or redeploy this app easily."
+
+L18 (independent verification findings, fixed): the verifier returned FAIL. Fixed: the sudo gate accepted a rule restricted to a single command (now proves general elevation by running an arbitrary command as the operator account, pinned by `scripts/test-access-hardening.sh`, observed RED then GREEN); the rollback timer armed after the reload instead of before it; `OPERATOR_USER` was not honored because the sudoers file hardcoded `owl` (now a `__OPERATOR_USER__` template); help output printed shell code; and docs drift on the operator user, the `ssh` unit name, public 80/443, the BuildKit claim, and a "no side effects" promise the code did not keep.
+
+L19 (decision, L18 follow-up): `harden-vps.sh` gained `--skip-upgrade`, `--skip-ssh`, `--skip-services`, `--skip-fail2ban` so its fail2ban and sysctl blocks can be applied on a live host without an unbounded package upgrade or a second competing sshd hardening path. Defaults are unchanged.
+
+L20 (incident, T11): after `harden-vps.sh --skip-upgrade --skip-ssh` configured fail2ban, the operator's own tailnet address was banned and SSH started returning "connection refused" while `tailscale ping` still reached the host. Cause: the jail used `maxretry = 3` with no `ignoreip`, and this session's earlier failed SSH probes (a user enumeration loop plus the deliberate root-login and password-auth refusal tests) tripped it. Because SSH is now reachable only through the tailnet, banning tailnet addresses is a self-lockout with no second door. Fixed in the jail config with `ignoreip = 127.0.0.1/8 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48`. The existing ban is persisted in fail2ban's database and clears only when its `bantime` expires (3600 s) or is removed from the host console.
