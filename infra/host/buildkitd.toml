@@ -1,0 +1,13 @@
+# BuildKit worker configuration for a 1 vCPU / 1 GB VPS.
+#
+# Peak memory during `npm ci` + `tsc` is what OOMs this host, not total build
+# time, so concurrent steps are capped at one. The GC policy keeps the local
+# build cache at roughly the same floor as `builder.gc.defaultKeepStorage` in
+# daemon.json.
+
+[worker.oci]
+  max-parallelism = 1
+
+  [[worker.oci.gcpolicy]]
+    all = true
+    keepBytes = 524288000
