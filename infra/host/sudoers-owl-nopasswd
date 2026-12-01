@@ -1,0 +1,9 @@
+# La Verdu operator account.
+#
+# Installed by scripts/install-access-hardening.sh, which also disables root
+# login. Passwordless sudo is required because root SSH is removed: without it
+# the operator account cannot administer the host.
+#
+# The account is already in the docker group, so this grants no privilege it
+# did not effectively have.
+owl ALL=(ALL) NOPASSWD:ALL
