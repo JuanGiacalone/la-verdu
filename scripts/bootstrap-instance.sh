@@ -37,10 +37,10 @@ run_as_postgres() {
 }
 
 run_as_app() {
-  if [ "$(id -un)" = "laverdu" ]; then
+  if [ "$(id -un)" = "$APP_USER" ]; then
     "$@"
   elif [ "$(id -un)" = "root" ]; then
-    sudo -u laverdu "$@"
+    sudo -u "$APP_USER" "$@"
   else
     "$@"
   fi
@@ -54,6 +54,13 @@ run_as_app() {
 DB_USER="${DB_USER:-laverdu}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-5432}"
+APP_USER="${APP_USER:-}"
+# Resolve app user: prefer explicit, then laverdu, then owl, then current user
+if [ -z "$APP_USER" ]; then
+  if id laverdu >/dev/null 2>&1; then APP_USER=laverdu
+  elif id owl >/dev/null 2>&1; then APP_USER=owl
+  else APP_USER="$(id -un)"; fi
+fi
 BUSINESS_OWNER_NAME="${BUSINESS_OWNER_NAME:-Dueño de ${BUSINESS_NAME}}"
 BUSINESS_PHONE="${BUSINESS_PHONE:-}"
 BUSINESS_ADDRESS="${BUSINESS_ADDRESS:-}"
@@ -114,7 +121,7 @@ STT_BASE_URL=${STT_BASE_URL:-}
 STT_API_KEY=${STT_API_KEY:-}
 STT_MODEL=${STT_MODEL:-}
 EOF
-    chown laverdu:laverdu "$ENV_FILE" 2>/dev/null || true
+    chown "$APP_USER:$APP_USER" "$ENV_FILE" 2>/dev/null || true
     chmod 600 "$ENV_FILE"
     log "Generated $ENV_FILE. Review and complete any CHANGE_ME/empty values."
   else
@@ -231,6 +238,7 @@ EOF
 fi
 
 log "Bootstrap completed successfully."
+log " | app user: $APP_USER | app dir: $APP_DIR"
 log "Next manual steps:"
 log "  1. Configure HTTPS (Caddy/Cloudflare) for your domain."
 log "  2. Create and enable the systemd service (la-verdu.service)."
