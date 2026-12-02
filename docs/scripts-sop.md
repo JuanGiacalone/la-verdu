@@ -364,13 +364,13 @@ Pisa archivos sin backup y reinicia servicios. Una validación Caddy fallida sol
 _Fuentes: `scripts/install-host-config.sh`, `infra/host/docker-daemon.json`, `infra/host/buildkitd.toml`, `infra/host/journald-la-verdu.conf`._
 #### Qué hace
 
-Valida e instala rotación Docker 10 MB x3, live-restore/GC 500 MB, BuildKit con un paso concurrente y journald limitado a 200 MB. Instala docker-buildx si falta y reinicia solo servicios cuyos archivos cambiaron.
+Valida e instala rotación Docker 10 MB x3, live-restore/GC 500 MB, BuildKit con un paso concurrente y journald limitado a 200 MB. Instala docker-buildx si falta y reinicia solo servicios cuyos archivos cambiaron. Instala `rsync` si falta: el procedimiento de release (§5) copia con `rsync --delete` y sin él el host se desvía del commit sin avisar.
 #### Cuándo usarlo y cuándo no
 
 En VPS Docker pequeños, antes de construir y ante logs/caché sin tope. No en Podman ni sin ventana para reiniciar Docker/journald; dry-run para inspección previa.
 #### Requisitos
 
-Root salvo dry-run, systemd, Docker/dockerd y apt si falta buildx, `curl` para health. Las fuentes deben estar bajo `infra/host` junto al release.
+Root salvo dry-run, systemd, Docker/dockerd y apt si falta buildx o rsync, `curl` para health. Las fuentes deben estar bajo `infra/host` junto al release.
 #### Uso
 
 ```bash
@@ -382,14 +382,14 @@ sudo /opt/la-verdu/scripts/install-host-config.sh --journald-only
 Flags: `--docker-only`, `--journald-only`, `--dry-run`, `-h|--help`. Env: `HEALTH_URL=http://127.0.0.1:3000/health/ready`, `SKIP_HEALTH=false`.
 #### Qué modifica
 
-`/etc/docker/daemon.json`, `/etc/docker/buildkitd.toml`, `/etc/systemd/journald.conf.d/99-la-verdu.conf`; backups `.bak.YYYYmmddHHMMSS` de targets previos. Paquete docker-buildx; reinicia `docker` y/o `systemd-journald`. No crea ni amplía swap.
+`/etc/docker/daemon.json`, `/etc/docker/buildkitd.toml`, `/etc/systemd/journald.conf.d/99-la-verdu.conf`; backups `.bak.YYYYmmddHHMMSS` de targets previos. Paquetes docker-buildx y rsync; reinicia `docker` y/o `systemd-journald`. No crea ni amplía swap.
 #### Verificación
 
 ```bash
-sudo docker buildx version && sudo docker info --format '{{.LoggingDriver}}' && sudo journalctl --disk-usage && docker ps --format '{{.Names}} {{.Status}}'
+sudo docker buildx version && rsync --version | head -1 && sudo docker info --format '{{.LoggingDriver}}' && sudo journalctl --disk-usage && docker ps --format '{{.Names}} {{.Status}}'
 curl -fsS 'http://127.0.0.1:3000/health/ready'
 ```
-Esperado: buildx válido, `json-file`, journal acotado tras limpieza, contenedores `Up` y health JSON ready.
+Esperado: buildx válido, rsync presente, `json-file`, journal acotado tras limpieza, contenedores `Up` y health JSON ready.
 #### Rollback
 
 Copiá cada `.bak.<timestamp>` a su target original, reiniciá Docker/journald según corresponda. Si no había archivo previo, retirá el instalado tras conservar evidencia. No hay comando automático ni rollback del paquete.
@@ -687,12 +687,22 @@ Hechos del host: `/opt/la-verdu` **no es git**, el release copia archivos y regi
 1. **Prepará:** backup cifrado verificado, revisión anterior/anotada, espacio (`df -h /`, `sudo docker system df`) y health previo. Conseguí aprobación para build/restart/migraciones.
 2. **Copiá desde un checkout local**, preservando secretos y overlay. Desde la raíz del repo y con `REVISION=$(git rev-parse HEAD)`:
 ```bash
-tar -czf - --exclude=.git --exclude=node_modules --exclude=.env \
-  --exclude=stage.tailscale.yml --exclude=.deployed-revision --exclude=.dev . \
-  | ssh owl@<TAILSCALE_HOST> 'rm -rf /tmp/la-verdu-release && mkdir -p /tmp/la-verdu-release && tar -xzf - -C /tmp/la-verdu-release'
-ssh owl@<TAILSCALE_HOST> 'sudo tar -czf /tmp/la-verdu-release.tgz -C /tmp/la-verdu-release . && sudo tar -xzf /tmp/la-verdu-release.tgz -C /opt/la-verdu'
+ssh owl@<TAILSCALE_HOST> 'mkdir -p /tmp/la-verdu-release'
+rsync -az --delete --exclude=.git --exclude=node_modules --exclude=.env --exclude=stage.tailscale.yml --exclude=.deployed-revision --exclude=.atl --exclude=stage.env.template --exclude=/setup-env.sh ./ owl@<TAILSCALE_HOST>:/tmp/la-verdu-release/
+ssh owl@<TAILSCALE_HOST> 'sudo rsync -az --delete --exclude=.env --exclude=stage.tailscale.yml --exclude=.deployed-revision --exclude=.atl --exclude=stage.env.template --exclude=/setup-env.sh --exclude=node_modules /tmp/la-verdu-release/ /opt/la-verdu/'
 ```
-**El host no tiene `rsync` instalado** (verificado en el release del 2026-12-02: `/usr/bin/rsync` no existe y agregarlo pide apt, que es decisión humana). De ahí el `tar` por ssh. La consecuencia que importa: **`tar` no borra**, así que un archivo eliminado en el repo sobrevive en `/opt/la-verdu`; antes de extraer verificá que el rango no tenga borrados (`git diff --name-status <revisión_actual>..HEAD | grep '^D'`) y, si los tiene, borrá esas rutas exactas a mano en el host. La extracción tampoco toca lo que es sólo del host (`.env`, `stage.tailscale.yml`, `.deployed-revision`, `.atl`), que es justamente lo que hay que preservar.
+`--delete` es destructivo: no agregues rutas ni quites excludes sin revisión humana. **Antes del primer release con un conjunto de excludes nuevo, corré la segunda línea con `--dry-run --itemize-changes` agregado y mirá las líneas `*deleting`**: eso lista exactamente qué va a borrar `/opt/la-verdu`.
+
+**`rsync` tiene que existir en los dos lados** (tu máquina y el host). El host lo instala `scripts/install-host-config.sh` de forma idempotente, junto con `docker-buildx`; si falta, el release no tiene forma de borrar archivos y el host se desvía del commit en silencio. `/opt/la-verdu` mezcla el release espejado con estado que es sólo del host, y por eso cada uno necesita su exclude:
+
+| Ruta | Qué es |
+|---|---|
+| `.env` | secretos de producción/stage |
+| `stage.tailscale.yml` | overlay de compose que existe sólo en el host |
+| `.deployed-revision` | revisión registrada por el release |
+| `.atl` | registro local de skills del agente |
+| `stage.env.template` | plantilla de variables de stage armada a mano en el host |
+| `/setup-env.sh` | copia vieja del script (hoy vive en `scripts/setup-env.sh`); puede tener valores reales |
 3. **Build y recreate en el host.** Usá siempre este conjunto exacto, el nombre de proyecto explícito y la IP de Tailscale en la misma línea que `sudo`:
 ```bash
 BASE="--project-directory /opt/la-verdu/infra/compose --env-file /opt/la-verdu/.env \

@@ -8,6 +8,8 @@
 #       single concurrent build step and a bounded build cache, so a build
 #       cannot OOM a 1 vCPU / 1 GB host
 #   - docker-buildx package (BuildKit is what those limits apply to)
+#   - rsync: the release procedure mirrors the checkout onto the host with
+#       `rsync --delete`, so a host without rsync cannot be released to
 #   - infra/host/journald-la-verdu.conf -> /etc/systemd/journald.conf.d/
 #       SystemMaxUse=200M
 #
@@ -127,6 +129,20 @@ wait_for_health() {
   warn "health check returned $code at $HEALTH_URL after 60s"
   return 1
 }
+
+# ---------- release prerequisite: rsync ----------
+# docs/scripts-sop.md §5 releases by mirroring the checkout with `rsync
+# --delete`, so rsync has to exist on this side too. 2026-12-02: this host did
+# not have it, the release silently fell back to `tar` (which cannot delete),
+# and the mismatch was only noticed while rewriting the procedure. Checking it
+# here means a freshly provisioned host never discovers the gap mid-release.
+if [ "$DRY_RUN" = "false" ] && ! command -v rsync >/dev/null 2>&1; then
+  log "installing rsync (required by the release procedure)..."
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rsync >/dev/null 2>&1 ||
+    fail "could not install rsync; install it and re-run"
+  command -v rsync >/dev/null 2>&1 || fail "rsync installed but not usable"
+  log "rsync is available."
+fi
 
 # ---------- docker daemon ----------
 if [ "$APPLY_DOCKER" = "true" ]; then
