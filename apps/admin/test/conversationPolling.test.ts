@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { startConversationPolling } from "./conversationPolling.js";
+import { startConversationPolling } from "../src/pages/conversationPolling.js";
 
 describe("startConversationPolling", () => {
   it("refreshes immediately and every 10 seconds, and cleans up its timer", () => {

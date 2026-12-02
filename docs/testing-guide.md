@@ -20,7 +20,7 @@ npm test
 
 # Parser de IA y polling de Conversaciones (desde la raíz)
 npx vitest run apps/api/test/orders/parser.test.ts
-npx vitest run apps/admin/src/pages/conversationPolling.test.ts
+npx vitest run apps/admin/test/conversationPolling.test.ts
 
 # Tests de integración (requiere PostgreSQL descartable)
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/laverdu_test npm run test:integration -w @la-verdu/api
@@ -81,9 +81,9 @@ make test-integration # Schema + seed + CSV import + migrations
 
 ### Polling de Conversaciones
 
-- Archivo: `apps/admin/src/pages/conversationPolling.test.ts`
-- Prueba: actualización inmediata y cada 10 segundos, y limpieza del timer. Se ejecuta aparte porque el workspace admin no define un script `test`.
-- Ejecutar desde la raíz: `npx vitest run apps/admin/src/pages/conversationPolling.test.ts`
+- Archivo: `apps/admin/test/conversationPolling.test.ts`
+- Prueba: actualización inmediata y cada 10 segundos, y limpieza del timer. Se ejecuta aparte porque el workspace admin no define un script `test`. Vive fuera de `src` para que el build Docker de producción no requiera `vitest`.
+- Ejecutar desde la raíz: `npx vitest run apps/admin/test/conversationPolling.test.ts`
 
 ## Tests de integración
 
