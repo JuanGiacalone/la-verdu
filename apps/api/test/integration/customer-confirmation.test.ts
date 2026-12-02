@@ -169,4 +169,73 @@ describe.skipIf(!testDatabaseUrl)("Customer order confirmation (integration)", (
     expect(ordersAfter.length).toBe(1);
     expect(ordersAfter[0]?.status).toBe("CONFIRMED");
   });
+
+  it("uses descriptive branch labels when an order is derived", async () => {
+    const derivedBranch = expectRow(
+      await handle.db
+        .insert(schema.branch)
+        .values({
+          shortName: "ALT",
+          fullName: "La Verdu - Sucursal Alternativa",
+          opensAt: "08:00",
+          closesAt: "20:00",
+          dayStartAt: "08:00",
+          priority: 2,
+        })
+        .returning(),
+      "derived branch",
+    );
+    const products = await handle.db.select().from(schema.product);
+    const today = new Date().toISOString().split("T")[0] ?? "";
+    await handle.db.insert(schema.branchProductDay).values(
+      products.flatMap((product) => [
+        {
+          branchId,
+          productId: product.id,
+          businessDate: today,
+          availability: "UNAVAILABLE" as const,
+        },
+        {
+          branchId: derivedBranch.id,
+          productId: product.id,
+          businessDate: today,
+          availability: "AVAILABLE" as const,
+        },
+      ]),
+    );
+    const derivedPhone = "+5491100000998";
+    await handle.db.insert(schema.customer).values({
+      phoneE164: derivedPhone,
+      name: "Cliente Derivado",
+      usualFulfillment: "PICKUP",
+      preferredBranchId: branchId,
+      consentAt: new Date(),
+    });
+    const deps = {
+      database: handle.db,
+      channel: channel as unknown as Parameters<typeof handleCustomerMessage>[0]["channel"],
+      stt: stt as unknown as Parameters<typeof handleCustomerMessage>[0]["stt"],
+      llmBaseUrl: config.llmBaseUrl,
+      llmApiKey: config.llmApiKey,
+      llmModel: config.llmModel,
+    };
+
+    await handleCustomerMessage(
+      deps,
+      derivedPhone,
+      "wa-derived-1",
+      "text",
+      "quiero tomate y lechuga",
+      undefined,
+    );
+
+    const derivation = channel.sendText.mock.calls.find((call) =>
+      String(call[1]).includes("no tenemos todos los productos"),
+    );
+    expect(derivation?.[1]).toBe(
+      "En Sucursal Test no tenemos todos los productos. Tu pedido se prepara en La Verdu - Sucursal Alternativa, donde sí los tenemos. Podés retirarlo allí o pedir envío desde esa sucursal.",
+    );
+    expect(String(derivation?.[1])).not.toContain("En TEST");
+    expect(String(derivation?.[1])).not.toContain("en ALT,");
+  });
 });

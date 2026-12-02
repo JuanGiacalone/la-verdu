@@ -48,7 +48,7 @@ export async function runStartOfDay(deps: StartOfDayDeps, branchId: string): Pro
   for (const member of branchStaff) {
     try {
       await deps.channel.sendTemplate(member.phoneE164, deps.templateName, deps.language, [
-        { type: "text", text: branch.shortName },
+        { type: "text", text: branch.fullName },
       ]);
     } catch {
       // Log but continue.

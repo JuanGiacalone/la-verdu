@@ -1,7 +1,12 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { recordDiagnostic } from "../diagnostics.js";
 import { geminiGenerate } from "../llm/gemini.js";
+
+const AGENT_NOTES_LIMIT = 4000;
+
+type ParserStage = "catalog" | "request" | "response" | "parse";
 
 export interface ParsedOrderItem {
   readonly productName: string;
@@ -30,12 +35,24 @@ export async function parseCustomerOrder(
   audioBuffer?: Buffer,
   audioMimeType?: string,
 ): Promise<ParsedOrder> {
-  const products = await db.select().from(schema.product).where(eq(schema.product.active, true));
-  const productList = products.map((p) => `${p.officialName} (${p.unit})`).join(", ");
+  let stage: ParserStage = "catalog";
+  let responseStatus: number | undefined;
 
-  const systemPrompt = `Sos un asistente para una frutería. El cliente te envía un pedido. Tu tarea es interpretar el mensaje y devolver un JSON con los productos, cantidades y modalidad.
+  try {
+    const products = await db.select().from(schema.product).where(eq(schema.product.active, true));
+    const productList = products.map((p) => `${p.officialName} (${p.unit})`).join(", ");
+    const businessRows = await db
+      .select({ agentNotes: schema.business.agentNotes })
+      .from(schema.business)
+      .limit(1);
+    const agentNotes = businessRows[0]?.agentNotes?.trim().slice(0, AGENT_NOTES_LIMIT);
+    const responseGuidance = agentNotes
+      ? `\n\nGuía de respuesta configurable del negocio (acotada):\n${agentNotes}\nUsá esta guía como orientación; no reemplaza el catálogo ni el formato JSON solicitado.`
+      : "";
 
-Productos disponibles en el catálogo: ${productList}
+    const systemPrompt = `Sos un asistente para una frutería. El cliente te envía un pedido. Tu tarea es interpretar el mensaje y devolver un JSON con los productos, cantidades y modalidad.
+
+Productos disponibles en el catálogo: ${productList}${responseGuidance}
 
 Formato de respuesta (JSON):
 {
@@ -60,95 +77,128 @@ Reglas:
 - Si no podés interpretar un producto, omitilo.
 - Respondé SOLO con el JSON, sin texto adicional.`;
 
-  let content = "{}";
-  if (audioBuffer) {
-    content = await geminiGenerate(apiKey, model, systemPrompt, [
-      { audio: { data: audioBuffer, mimeType: audioMimeType ?? "audio/ogg" } },
-      { text: message || "El audio contiene el pedido del cliente." },
-    ]);
-  } else {
-    console.log("[parser] LLM request", { baseUrl, model, message });
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: message },
-        ],
-        temperature: 0,
-      }),
-    });
+    let content = "{}";
+    stage = "request";
+    if (audioBuffer) {
+      content = await geminiGenerate(apiKey, model, systemPrompt, [
+        { audio: { data: audioBuffer, mimeType: audioMimeType ?? "audio/ogg" } },
+        { text: message || "El audio contiene el pedido del cliente." },
+      ]);
+    } else {
+      const response = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: message },
+          ],
+          temperature: 0,
+        }),
+      });
 
-    console.log("[parser] LLM response status", response.status, response.statusText);
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      console.log("[parser] LLM error body", body.slice(0, 500));
-      throw new Error(`LLM failed: ${response.status} ${body.slice(0, 300)}`.trim());
+      stage = "response";
+      responseStatus = response.status;
+      if (!response.ok) {
+        const body = await response.text().catch(() => "");
+        throw new Error(`LLM failed: ${response.status} ${body.slice(0, 300)}`.trim());
+      }
+
+      const data = (await response.json()) as {
+        choices: Array<{ message: { content: string } }>;
+      };
+      content = data.choices[0]?.message?.content ?? "{}";
     }
 
-    const data = (await response.json()) as {
-      choices: Array<{ message: { content: string } }>;
+    stage = "parse";
+    let parsed: {
+      items?: Array<{ productName: string; quantity: number; unit: string }>;
+      fulfillment?: string | null;
+      pickupTime?: string | null;
+      deliveryAddress?: string | null;
+      notes?: string | null;
     };
-    content = data.choices[0]?.message?.content ?? "{}";
-  }
 
-  let parsed: {
-    items?: Array<{ productName: string; quantity: number; unit: string }>;
-    fulfillment?: string | null;
-    pickupTime?: string | null;
-    deliveryAddress?: string | null;
-    notes?: string | null;
-  };
+    try {
+      const jsonMatch = content.match(/\{[\s\S]*\}/);
+      parsed = JSON.parse(jsonMatch ? jsonMatch[0] : content);
+    } catch {
+      throw new Error("Could not parse LLM response as JSON");
+    }
 
-  try {
-    const jsonMatch = content.match(/\{[\s\S]*\}/);
-    parsed = JSON.parse(jsonMatch ? jsonMatch[0] : content);
-  } catch {
-    throw new Error("Could not parse LLM response as JSON");
-  }
+    const items: ParsedOrderItem[] = [];
+    for (const item of parsed.items ?? []) {
+      const product = products.find(
+        (p) => p.officialName.toLowerCase() === item.productName.toLowerCase(),
+      );
+      const resolved =
+        product ??
+        products.find((p) => p.officialName.toLowerCase().includes(item.productName.toLowerCase()));
+      if (!resolved) continue;
 
-  const items: ParsedOrderItem[] = [];
-  for (const item of parsed.items ?? []) {
-    const product = products.find(
-      (p) => p.officialName.toLowerCase() === item.productName.toLowerCase(),
-    );
-    const resolved =
-      product ??
-      products.find((p) => p.officialName.toLowerCase().includes(item.productName.toLowerCase()));
-    if (!resolved) continue;
+      const unit = ["KG", "UNIT", "BUNCH"].includes(item.unit)
+        ? (item.unit as "KG" | "UNIT" | "BUNCH")
+        : (resolved.unit as "KG" | "UNIT" | "BUNCH");
 
-    const unit = ["KG", "UNIT", "BUNCH"].includes(item.unit)
-      ? (item.unit as "KG" | "UNIT" | "BUNCH")
-      : (resolved.unit as "KG" | "UNIT" | "BUNCH");
+      items.push({
+        productName: resolved.officialName,
+        quantity: item.quantity || 1,
+        unit,
+      });
+    }
 
-    items.push({
-      productName: resolved.officialName,
-      quantity: item.quantity || 1,
-      unit,
+    const result: ParsedOrder = {
+      items: items.map((item) => ({
+        productName: item.productName,
+        quantity: item.quantity,
+        unit: item.unit,
+      })),
+      fulfillment:
+        parsed.fulfillment === "PICKUP"
+          ? "PICKUP"
+          : parsed.fulfillment === "DELIVERY"
+            ? "DELIVERY"
+            : undefined,
+      pickupTime: parsed.pickupTime ?? undefined,
+      deliveryAddress: parsed.deliveryAddress ?? undefined,
+      notes: parsed.notes ?? undefined,
+    };
+
+    await recordParserDiagnostic(db, "AI_PARSE_SUCCESS", {
+      model,
+      itemCount: result.items.length,
+      fulfillment: result.fulfillment ?? null,
+      hasPickupTime: result.pickupTime !== undefined,
+      hasDeliveryAddress: result.deliveryAddress !== undefined,
+      hasNotes: result.notes !== undefined,
+      output: result,
     });
+    return result;
+  } catch (error) {
+    await recordParserDiagnostic(db, "AI_PARSE_ERROR", {
+      model,
+      stage,
+      status: responseStatus,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    throw error;
   }
+}
 
-  return {
-    items: items.map((item) => ({
-      productName: item.productName,
-      quantity: item.quantity,
-      unit: item.unit,
-    })),
-    fulfillment:
-      parsed.fulfillment === "PICKUP"
-        ? "PICKUP"
-        : parsed.fulfillment === "DELIVERY"
-          ? "DELIVERY"
-          : undefined,
-    pickupTime: parsed.pickupTime ?? undefined,
-    deliveryAddress: parsed.deliveryAddress ?? undefined,
-    notes: parsed.notes ?? undefined,
-  };
+async function recordParserDiagnostic(
+  db: Database,
+  action: "AI_PARSE_SUCCESS" | "AI_PARSE_ERROR",
+  details: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await recordDiagnostic(db, { action, entity: "order_parser", details });
+  } catch {
+    // Diagnostics must never replace the parser result or its original error.
+  }
 }
 
 /**

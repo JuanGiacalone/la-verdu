@@ -77,28 +77,20 @@ export async function processOnboardingStep(
 
     case "address": {
       const lower = trimmed.toLowerCase();
-      let usualFulfillment: "PICKUP" | "DELIVERY" = "PICKUP";
-      let address: string | undefined;
+      let usualFulfillment: "PICKUP" | "DELIVERY" = context.usualFulfillment ?? "PICKUP";
+      let address = context.address;
 
       if (lower.includes("domicilio") || lower.includes("envio") || lower.includes("envío")) {
         usualFulfillment = "DELIVERY";
-        // Ask for address.
-        if (!context.address) {
-          return {
-            message: "¿Cuál es tu dirección para el envío?",
-            step: "address",
-            completed: false,
-          };
-        }
       } else if (lower.includes("retiro") || lower.includes("retirar")) {
         usualFulfillment = "PICKUP";
-      } else if (trimmed.length > 5 && !context.address) {
+      } else if (trimmed.length > 5) {
         // Treat as address input.
         address = trimmed;
         usualFulfillment = "DELIVERY";
       }
 
-      if (usualFulfillment === "DELIVERY" && !address && !context.address) {
+      if (usualFulfillment === "DELIVERY" && !address) {
         return {
           message: "¿Cuál es tu dirección para el envío?",
           step: "address",
@@ -106,14 +98,9 @@ export async function processOnboardingStep(
         };
       }
 
-      const finalAddress = address ?? context.address;
-      void finalAddress;
-      const finalFulfillment = usualFulfillment;
-      void finalFulfillment;
-
       // Ask for preferred branch.
       const branches = await db.select().from(schema.branch).where(eq(schema.branch.active, true));
-      const branchList = branches.map((b) => b.shortName).join(", ");
+      const branchList = branches.map((b) => b.fullName).join(", ");
       return {
         message: `¿Cuál es tu sucursal preferida? (${branchList})`,
         step: "branch",
@@ -123,10 +110,13 @@ export async function processOnboardingStep(
 
     case "branch": {
       const branches = await db.select().from(schema.branch).where(eq(schema.branch.active, true));
-      const selected = branches.find((b) => b.shortName.toLowerCase() === trimmed.toLowerCase());
+      const normalized = trimmed.toLowerCase();
+      const selected = branches.find(
+        (b) => b.shortName.toLowerCase() === normalized || b.fullName.toLowerCase() === normalized,
+      );
 
       if (!selected) {
-        const branchList = branches.map((b) => b.shortName).join(", ");
+        const branchList = branches.map((b) => b.fullName).join(", ");
         return {
           message: `No encontré esa sucursal. ¿Cuál es tu sucursal preferida? (${branchList})`,
           step: "branch",
@@ -135,11 +125,12 @@ export async function processOnboardingStep(
       }
 
       // Create the customer.
+      const customerName = context.name?.trim() || "Cliente";
       const customer = await db
         .insert(schema.customer)
         .values({
           phoneE164,
-          name: context.name ?? "Cliente",
+          name: customerName,
           addressText: context.address ?? null,
           usualFulfillment: context.usualFulfillment ?? "PICKUP",
           preferredBranchId: selected.id,
@@ -157,7 +148,7 @@ export async function processOnboardingStep(
       }
 
       return {
-        message: `Listo, ${context.name}. Ya podés hacer tu pedido. ¿Qué necesitás?`,
+        message: `Listo, ${customerName}. Ya podés hacer tu pedido. ¿Qué necesitás?`,
         step: "done",
         completed: true,
         customer: created,

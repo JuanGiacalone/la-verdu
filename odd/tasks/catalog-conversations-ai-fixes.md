@@ -23,9 +23,9 @@ S8. User: "Tambien me gustaria preparar a la IA de alguna manera para que aprend
 
 T1 | S5-S6 | parent inline, shared diagnostic recorder foundation | done | RED missing module observed; GREEN 1 test + API typecheck; commit `6d11825`.
 T2 | S1-S2 | gentle-ai-worker + independent verifier (Risk item 1) | done | GREEN 15 parser + 14 DB + 17 renderer tests, independent PASS; commits `0506fc4` + `0c15508`.
-T3 | S4-S6 | gentle-ai-worker + parent polling test | done | GREEN 10 focused API + 15 regression + 1 polling tests, admin build; this work-unit commit.
-T4 | S3,S6-S8 | gentle-ai-worker, parallel disjoint AI-flow/prompt unit (several files and >100 lines) | in_progress | Parser 3/3 GREEN; database integration now running.
-T5 | S1-S8 | parent inline seam review, docs/help, focused spot checks and full suite | pending | commit pending.
+T3 | S4-S6 | gentle-ai-worker + parent polling test | done | GREEN 10 focused API + 15 regression + 1 polling tests, admin build; commit `6a867f0`.
+T4 | S3,S6-S8 | gentle-ai-worker + parent database verification | done | Parser 3/3 + integration 7/7 GREEN; this work-unit commit.
+T5 | S1-S8 | parent inline seam review, docs/help, focused spot checks and full suite | in_progress | Full suite and final candidate checks running.
 
 ## Log
 
@@ -61,3 +61,5 @@ L7. Parallel writers returned. Workspace ASSESS with Risk item 1 escalation sele
 L8. T2 commits: `0506fc4` (catalog/PLU, 770 insertions including the real CSV and its tests; one coherent data/print unit, independently verified rather than split by size) and `0c15508` (CSV mode corrected from executable to 100644 after native assess flagged it). Committed ASSESS over T1+T2 was high with `reviewDue=true` from Risk item 1. Unrelated untracked files were excluded from inspection. Native review outcome: `consent-declined-this-candidate`, `lineage_created=false`; no native approval or retry is claimed. Next candidate boundary: `0c15508`.
 
 L9. T3 parent spot check passed 10/10 focused API tests. A dedicated polling test observed RED (missing helper), then GREEN: immediate refresh, 10-second interval and cleanup. Admin typecheck and production build passed; API/admin TypeScript is clean after parallel writes. No real WhatsApp calls were made. A real browser session remains unverified because no browser/DOM runner is installed; no dependency was added. Risk: none after deterministic polling and API regression coverage; requested manual-send behavior is the intended contract change.
+
+L10. T3 commit `6a867f0` (one coherent conversation/outbound/diagnostics unit with tests; 834 insertions, not split by size alone). Committed ASSESS from `0c15508`: medium, 869 lines including task evidence, `reviewDue=false`, reason `under_budget`; pending review boundary remains `0c15508`. T4 initially had only parser proof because the DB was unavailable. With disposable PostgreSQL, parent observed 3/3 parser and 7/7 integration tests passing, covering exact saved name/final reply, branch fullName with legacy code input, pickup continuation, parser fallback and start-of-day behavior. Parent added RED/GREEN proof that diagnostics include the structured parser output without raw user prompts or credentials. Risk: none; parser exports remain backward compatible.

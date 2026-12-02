@@ -3,7 +3,11 @@ import type { WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { geminiTranscribe } from "../llm/gemini.js";
-import { mapParsedItemsToProducts, parseCustomerOrder } from "../orders/parser.js";
+import {
+  mapParsedItemsToProducts,
+  type ParsedOrder,
+  parseCustomerOrder,
+} from "../orders/parser.js";
 import {
   cancelOrder,
   confirmOrder,
@@ -122,12 +126,12 @@ export async function handleCustomerMessage(
       messageText,
     );
 
-    const newContext: Record<string, unknown> = { onboardingStep: result.step };
+    const newContext: Record<string, unknown> = { ...context, onboardingStep: result.step };
     if (result.completed) {
       newContext.onboardingStep = "done";
     } else {
       // Track intermediate data.
-      if (onboardingContext.step === "name") {
+      if (onboardingContext.step === "name" && messageText.trim().length >= 2) {
         newContext.onboardingName = messageText.trim();
       }
       if (onboardingContext.step === "address") {
@@ -136,9 +140,9 @@ export async function handleCustomerMessage(
           newContext.onboardingFulfillment = "DELIVERY";
         } else if (lower.includes("retiro") || lower.includes("retirar")) {
           newContext.onboardingFulfillment = "PICKUP";
-        }
-        if (messageText.trim().length > 5 && !onboardingContext.address) {
+        } else if (messageText.trim().length > 5) {
           newContext.onboardingAddress = messageText.trim();
+          newContext.onboardingFulfillment = "DELIVERY";
         }
       }
     }
@@ -156,6 +160,40 @@ export async function handleCustomerMessage(
   const context = (conversation.contextJson ?? {}) as Record<string, unknown>;
   const pendingOrderId = context.pendingOrderId as string | undefined;
   const pendingConfirmation = context.pendingConfirmation as boolean | undefined;
+
+  // Resume the draft that is only missing its pickup time.
+  if (context.awaitingPickupTime === true && pendingOrderId) {
+    const updatedOrders = await deps.database
+      .update(schema.order)
+      .set({ pickupTime: messageText.trim(), updatedAt: new Date() })
+      .where(eq(schema.order.id, pendingOrderId))
+      .returning({ paymentMethodId: schema.order.paymentMethodId });
+    const updatedOrder = updatedOrders[0];
+    if (!updatedOrder) {
+      throw new Error(`order ${pendingOrderId} is missing while awaiting pickup time`);
+    }
+
+    let methodLabel = "Efectivo";
+    if (updatedOrder.paymentMethodId) {
+      const paymentMethods = await deps.database
+        .select()
+        .from(schema.paymentMethod)
+        .where(eq(schema.paymentMethod.id, updatedOrder.paymentMethodId))
+        .limit(1);
+      methodLabel = paymentMethods[0]?.label ?? methodLabel;
+    }
+
+    const summary = await formatOrderSummary(deps.database, pendingOrderId);
+    await deps.channel.sendText(
+      phoneE164,
+      `Confirmo tu pedido:\n${summary}\nPago: ${methodLabel}\n¿Está todo bien? Respondé sí para confirmar.`,
+    );
+    await deps.database
+      .update(schema.conversation)
+      .set({ contextJson: { pendingOrderId, pendingConfirmation: true } })
+      .where(eq(schema.conversation.id, conversation.id));
+    return;
+  }
 
   // Handle confirmation/rejection of a pending order.
   if (pendingConfirmation && pendingOrderId) {
@@ -286,15 +324,14 @@ export async function handleCustomerMessage(
   const modifyingOrderId = context.modifyingOrderId as string | undefined;
   if (modifyingOrderId) {
     // Parse the modification as a new order.
-    const parsed = await parseCustomerOrder(
-      deps.llmBaseUrl,
-      deps.llmApiKey,
-      deps.llmModel,
+    const parsed = await parseCustomerOrderWithFallback(
+      deps,
+      phoneE164,
       messageText,
-      deps.database,
       audioBuffer,
       audioMimeType,
     );
+    if (!parsed) return;
 
     const mappedItems = await mapParsedItemsToProducts(deps.database, parsed.items);
     if (mappedItems.length === 0) {
@@ -374,13 +411,8 @@ export async function handleCustomerMessage(
   }
 
   // New order flow.
-  const parsed = await parseCustomerOrder(
-    deps.llmBaseUrl,
-    deps.llmApiKey,
-    deps.llmModel,
-    messageText,
-    deps.database,
-  );
+  const parsed = await parseCustomerOrderWithFallback(deps, phoneE164, messageText);
+  if (!parsed) return;
 
   const mappedItems = await mapParsedItemsToProducts(deps.database, parsed.items);
   if (mappedItems.length === 0) {
@@ -512,8 +544,8 @@ export async function handleCustomerMessage(
       .where(eq(schema.branch.id, fulfillingBranchId))
       .limit(1);
 
-    const preferredName = preferredBranchRows[0]?.shortName ?? "";
-    const fulfillingName = fulfillingBranchRows[0]?.shortName ?? "";
+    const preferredName = preferredBranchRows[0]?.fullName ?? "";
+    const fulfillingName = fulfillingBranchRows[0]?.fullName ?? "";
 
     await deps.channel.sendText(
       phoneE164,
@@ -552,6 +584,32 @@ export async function handleCustomerMessage(
     .update(schema.conversation)
     .set({ contextJson: { pendingOrderId: orderId, pendingConfirmation: true } })
     .where(eq(schema.conversation.id, conversation.id));
+}
+
+async function parseCustomerOrderWithFallback(
+  deps: CustomerDeps,
+  phoneE164: string,
+  messageText: string,
+  audioBuffer?: Buffer,
+  audioMimeType?: string,
+): Promise<ParsedOrder | null> {
+  try {
+    return await parseCustomerOrder(
+      deps.llmBaseUrl,
+      deps.llmApiKey,
+      deps.llmModel,
+      messageText,
+      deps.database,
+      audioBuffer,
+      audioMimeType,
+    );
+  } catch {
+    await deps.channel.sendText(
+      phoneE164,
+      "No pude procesar tu pedido. Intentá escribirlo de nuevo en unos segundos.",
+    );
+    return null;
+  }
 }
 
 async function getDefaultBranch(db: Database): Promise<string> {
