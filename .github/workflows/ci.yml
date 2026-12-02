@@ -6,7 +6,10 @@ on:
     # The default branch of this repository is `master`, not `main`. A push
     # trigger naming a branch that does not exist never fires, which is how
     # master accumulated lint errors with no check ever running on it.
-    branches: [master]
+    # `dev` is the integration branch that actually gets released to the VPS,
+    # so it runs the same checks instead of letting them go stale until the
+    # next pull request.
+    branches: [master, dev]
 
 permissions:
   contents: read

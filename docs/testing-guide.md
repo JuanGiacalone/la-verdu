@@ -216,16 +216,16 @@ usando el stub por defecto.
 
 ## CI pipeline
 
-El workflow `.github/workflows/ci.yml` ejecuta:
+El workflow `.github/workflows/ci.yml` corre en cada `pull_request` y en los push a `master` y a `dev` (la rama de integración que después se libera al VPS). Ejecuta:
 1. Lint (Biome).
 2. Typecheck (TypeScript strict).
 3. Tests unitarios y de contrato.
 4. Tests de integración (con PostgreSQL 16 como servicio).
 5. Auditoría de dependencias (producción, high+).
 
-Para replicar localmente:
+Para replicar localmente los mismos pasos, en el mismo orden:
 ```bash
-npm run lint && npm run typecheck && npm test && npm run test-integration -w @la-verdu/api
+make ci   # requiere TEST_DATABASE_URL apuntando a una base descartable
 ```
 
 ## Cobertura esperada
