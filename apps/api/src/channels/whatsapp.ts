@@ -42,7 +42,7 @@ export interface WhatsAppChannelConfig {
  */
 export function verifyWebhookSignature(
   appSecret: string,
-  rawBody: string,
+  rawBody: string | Buffer,
   signatureHeader: string | undefined,
 ): boolean {
   if (!signatureHeader?.startsWith("sha256=")) {

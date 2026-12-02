@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
@@ -24,6 +25,25 @@ export interface WebhookDeps {
   }) => Promise<void>;
 }
 
+/**
+ * Keeps the exact bytes of the request body so the signature can be checked
+ * against what Meta actually signed. Scoped to the webhook route: JSON parsing
+ * for every other route keeps Fastify's default behaviour.
+ */
+async function captureRawBody(
+  request: unknown,
+  _reply: unknown,
+  payload: Readable,
+): Promise<Readable> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of payload) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
+  }
+  const raw = Buffer.concat(chunks);
+  (request as { rawBody?: Buffer }).rawBody = raw;
+  return Readable.from(raw);
+}
+
 export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps): void {
   // Handshake verification (GET).
   app.get("/webhooks/whatsapp", async (request, reply) => {
@@ -47,11 +67,15 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
   });
 
   // Incoming messages (POST).
-  app.post("/webhooks/whatsapp", async (request, reply) => {
+  app.post("/webhooks/whatsapp", { preParsing: captureRawBody }, async (request, reply) => {
     const signature = request.headers["x-hub-signature-256"] as string | undefined;
-    const rawBody = typeof request.body === "string" ? request.body : JSON.stringify(request.body);
+    // Meta signs the exact bytes it sent. Verifying against a re-serialized
+    // body (JSON.stringify of the parsed object) rejects every payload whose
+    // whitespace, escaping or key order differs from JavaScript's canonical
+    // form, and the message is dropped with a 403 that looks random.
+    const rawBody = (request as { rawBody?: Buffer }).rawBody;
 
-    if (!verifyWebhookSignature(deps.appSecret, rawBody, signature)) {
+    if (!rawBody || !verifyWebhookSignature(deps.appSecret, rawBody, signature)) {
       return reply.code(403).send({ error: "Invalid signature" });
     }
 
