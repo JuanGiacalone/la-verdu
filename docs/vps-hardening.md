@@ -196,12 +196,12 @@ Ver `docs/backup-sop.md` y `docs/contingency-production-plan.md`.
 
 Cuatro scripts cubren el host. Todos son idempotentes en el sentido de que se pueden volver a correr sin dejar el sistema en un estado distinto del que ya tenía; `install-access-hardening.sh` no reescribe nada ni recarga sshd cuando el estado ya está aplicado y los valores efectivos son correctos.
 
-| Script | Qué aplica |
-| --- | --- |
-| `scripts/harden-vps.sh` | Actualizaciones del sistema, NTP, unattended-upgrades, fail2ban, sysctl |
+| Script                                | Qué aplica                                                                                   |
+| ------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `scripts/harden-vps.sh`               | Actualizaciones del sistema, NTP, unattended-upgrades, fail2ban, sysctl                      |
 | `scripts/install-access-hardening.sh` | Sudo sin contraseña para la cuenta de operación y drop-in de sshd (sin root, sin contraseña) |
-| `scripts/install-host-config.sh` | `/etc/docker/daemon.json`, límites de BuildKit y tope de journald |
-| `scripts/configure-firewall.sh` | UFW: 22 y 3000 solo por Tailscale, 80/443 cerrados, UDP 41641 para conexión directa |
+| `scripts/install-host-config.sh`      | `/etc/docker/daemon.json`, límites de BuildKit y tope de journald                            |
+| `scripts/configure-firewall.sh`       | UFW: 22 y 3000 solo por Tailscale, 80/443 cerrados, UDP 41641 para conexión directa          |
 
 Guía de uso detallada de cada script, con verificación y rollback: [`docs/scripts-sop.md`](scripts-sop.md).
 
@@ -240,17 +240,17 @@ UFW permite UDP 41641 para que Tailscale use conexión directa; sin esa regla to
 
 Estado verificado del VPS de staging al momento de escribir esta guía:
 
-| Componente | Valor aplicado |
-| --- | --- |
-| Docker | `log-opts` 10 MB x 3, `live-restore` activo, GC de build con piso de 500 MB |
+| Componente          | Valor aplicado                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Docker              | `log-opts` 10 MB x 3, `live-restore` activo, GC de build con piso de 500 MB                                                                            |
 | DNS de contenedores | `1.1.1.1`, `8.8.8.8` en el daemon. Los contenedores no alcanzan el MagicDNS de Tailscale (`100.100.100.100`), que sólo existe en `tailscale0` del host |
-| BuildKit | `max-parallelism = 1` (`/etc/docker/buildkitd.toml`) más `docker-buildx` instalado |
-| Journal | `SystemMaxUse=200M`, `SystemMaxFileSize=50M` |
-| Swap | 1,5 GB de swapfile (builds de `npm ci` + `tsc` en 1 vCPU / 1 GB) |
-| UFW | 22 y 3000 solo por `tailscale0`; 3000 denegado en público; 80/443 cerrados; UDP 41641 abierto |
-| SSH | `PermitRootLogin no`, `PasswordAuthentication no`, `MaxAuthTries 3` |
-| Acceso | `owl` por llave sobre Tailscale, con `sudo` sin contraseña |
-| systemd | Los contenedores **no** son unidades systemd: los supervisa Docker con `restart: unless-stopped` |
+| BuildKit            | `max-parallelism = 1` (`/etc/docker/buildkitd.toml`) más `docker-buildx` instalado                                                                     |
+| Journal             | `SystemMaxUse=200M`, `SystemMaxFileSize=50M`                                                                                                           |
+| Swap                | 1,5 GB de swapfile (builds de `npm ci` + `tsc` en 1 vCPU / 1 GB)                                                                                       |
+| UFW                 | 22 y 3000 solo por `tailscale0`; 3000 denegado en público; 80/443 cerrados; UDP 41641 abierto                                                          |
+| SSH                 | `PermitRootLogin no`, `PasswordAuthentication no`, `MaxAuthTries 3`                                                                                    |
+| Acceso              | `owl` por llave sobre Tailscale, con `sudo` sin contraseña                                                                                             |
+| systemd             | Los contenedores **no** son unidades systemd: los supervisa Docker con `restart: unless-stopped`                                                       |
 
 Notas operativas del host:
 

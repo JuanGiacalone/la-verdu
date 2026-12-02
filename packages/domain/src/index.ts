@@ -5,11 +5,22 @@
 
 // BR-01 / BR-07: explicit confirmation word sets (Rioplatense + common).
 export const CONFIRM_WORDS: ReadonlySet<string> = new Set([
-  "sí", "si", "s", "yes", "ok", "dale", "confirmo", "correcto",
+  "sí",
+  "si",
+  "s",
+  "yes",
+  "ok",
+  "dale",
+  "confirmo",
+  "correcto",
 ]);
 
 export const REJECT_WORDS: ReadonlySet<string> = new Set([
-  "no", "n", "cancelar", "cancela", "anular",
+  "no",
+  "n",
+  "cancelar",
+  "cancela",
+  "anular",
 ]);
 
 export function isConfirmWord(value: string): boolean {

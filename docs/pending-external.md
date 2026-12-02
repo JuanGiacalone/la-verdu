@@ -4,13 +4,13 @@ Items that cannot be completed by an agent in this repo: they need a real store,
 
 ## Open decisions (PRD 27)
 
-| ID | Decision | Blocks | State | Owner action |
-|---|---|---|---|---|
-| D-01 | Hardware de IA y presupuesto mensual para el perfil A | I7 | Abierta | Decide CPU/GPU/RAM and monthly budget for on-site LLM/STT (T7.7). |
-| D-02 | Modelo de impresora térmica | T4.9 | Abierta | Pick a model and run the real-printer checklist (code page, no accents, cut, status). |
-| D-03 | Confirmación de los ADR-001 a ADR-008 | I0 | Propuesta | Close at start of I0 (already implemented; confirm or amend). |
-| D-04 | Proveedores de LLM y STT para el perfil B (modelos y precios) | I2 | Abierta | Choose hosted providers with the I2 evals. |
-| D-05 | Región de hosting del perfil B | I0 | Abierta | Propuesta: región con latencia baja desde Argentina. |
+| ID   | Decision                                                      | Blocks | State     | Owner action                                                                          |
+| ---- | ------------------------------------------------------------- | ------ | --------- | ------------------------------------------------------------------------------------- |
+| D-01 | Hardware de IA y presupuesto mensual para el perfil A         | I7     | Abierta   | Decide CPU/GPU/RAM and monthly budget for on-site LLM/STT (T7.7).                     |
+| D-02 | Modelo de impresora térmica                                   | T4.9   | Abierta   | Pick a model and run the real-printer checklist (code page, no accents, cut, status). |
+| D-03 | Confirmación de los ADR-001 a ADR-008                         | I0     | Propuesta | Close at start of I0 (already implemented; confirm or amend).                         |
+| D-04 | Proveedores de LLM y STT para el perfil B (modelos y precios) | I2     | Abierta   | Choose hosted providers with the I2 evals.                                            |
+| D-05 | Región de hosting del perfil B                                | I0     | Abierta   | Propuesta: región con latencia baja desde Argentina.                                  |
 
 ## External / manual tasks
 

@@ -229,13 +229,13 @@ El daemon mantiene la caché de build acotada por configuración, pero un build 
 
 El VPS necesita, además de la aplicación, configuración a nivel de sistema que no vive en el compose:
 
-| Necesidad | Cómo se aplica |
-| --- | --- |
-| Rotación de logs de contenedores, `live-restore`, GC de build | `sudo ./scripts/install-host-config.sh` |
-| Límite de concurrencia de BuildKit y swap ampliado para que un build no agote la memoria | incluido en el script anterior |
-| Tope del journal | incluido en el script anterior |
-| Firewall (SSH solo por Tailscale) | `sudo EXPOSE_API_TAILSCALE=true ./scripts/configure-firewall.sh` |
-| Acceso sin root y sin contraseña | `sudo ./scripts/install-access-hardening.sh` |
+| Necesidad                                                                                | Cómo se aplica                                                   |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Rotación de logs de contenedores, `live-restore`, GC de build                            | `sudo ./scripts/install-host-config.sh`                          |
+| Límite de concurrencia de BuildKit y swap ampliado para que un build no agote la memoria | incluido en el script anterior                                   |
+| Tope del journal                                                                         | incluido en el script anterior                                   |
+| Firewall (SSH solo por Tailscale)                                                        | `sudo EXPOSE_API_TAILSCALE=true ./scripts/configure-firewall.sh` |
+| Acceso sin root y sin contraseña                                                         | `sudo ./scripts/install-access-hardening.sh`                     |
 
 Detalle del estado aplicado y del orden de ejecución en [`docs/vps-hardening.md`](vps-hardening.md).
 

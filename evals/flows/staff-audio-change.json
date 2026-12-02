@@ -5,10 +5,7 @@
   "phone": "+5491100000101",
   "sttFixture": "staff-change-audio",
   "llmFixture": "staff-change-audio",
-  "turns": [
-    { "type": "audio", "mediaId": "eval-media-1" },
-    { "type": "text", "text": "sí" }
-  ],
+  "turns": [{ "type": "audio", "mediaId": "eval-media-1" }, { "type": "text", "text": "sí" }],
   "expect": {
     "changeSet": { "status": "APPLIED" },
     "availability": { "branch": "CENTRO", "product": "Banana", "value": "UNAVAILABLE" },

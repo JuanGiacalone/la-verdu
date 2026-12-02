@@ -3,5 +3,10 @@
   "category": "interpretation-customer",
   "input": "una docena de naranjas",
   "llmFixture": "order-docena",
-  "expected": { "products": ["Naranja"], "quantities": [12], "fulfillment": null, "noInventedPrices": true }
+  "expected": {
+    "products": ["Naranja"],
+    "quantities": [12],
+    "fulfillment": null,
+    "noInventedPrices": true
+  }
 }

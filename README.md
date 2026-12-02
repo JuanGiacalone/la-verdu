@@ -35,11 +35,11 @@ make dev-printouts                   # impresiones simuladas en .dev/printouts/
 
 `make evals` ejecuta tres familias de casos con los stubs del compose (requiere `make dev-up`):
 
-| Familia | Directorio | Qué verifica |
-|---|---|---|
-| Parse | `evals/conversations/` | interpretación de pedidos de cliente (productos, cantidades, modalidad) |
-| Audio | `evals/audio/` | transcripción (STT) + interpretación del texto transcrito |
-| Flujos | `evals/flows/` | guardrails de punta a punta sobre la base real: BR-01 (confirmación explícita), BR-02 (precios no inventados), BR-07 (eco antes de aplicar) e inyección de instrucciones |
+| Familia | Directorio             | Qué verifica                                                                                                                                                             |
+| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Parse   | `evals/conversations/` | interpretación de pedidos de cliente (productos, cantidades, modalidad)                                                                                                  |
+| Audio   | `evals/audio/`         | transcripción (STT) + interpretación del texto transcrito                                                                                                                |
+| Flujos  | `evals/flows/`         | guardrails de punta a punta sobre la base real: BR-01 (confirmación explícita), BR-02 (precios no inventados), BR-07 (eco antes de aplicar) e inyección de instrucciones |
 
 En modo stub, `llm-stub`/`stt-stub` reproducen respuestas grabadas de `evals/fixtures/{llm,stt}/` según el caso (`model: fixture:<nombre>`). Para medir la precisión real contra un proveedor: `make evals-hosted` (requiere `CHAT_API_KEY` y las variables `CHAT_*`/`STT_*`).
 

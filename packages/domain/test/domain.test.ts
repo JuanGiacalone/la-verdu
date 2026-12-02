@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   CONFIRM_WORDS,
-  REJECT_WORDS,
   formatMoneyArs,
   formatQuantity,
   isAudioTooLong,
@@ -11,6 +10,7 @@ import {
   MAX_AUDIO_SECONDS,
   MAX_NOTE_LENGTH,
   nextDayAvailability,
+  REJECT_WORDS,
   selectFulfillingBranch,
   truncateNote,
 } from "../src/index.js";
@@ -38,7 +38,13 @@ describe("domain (BR-*)", () => {
   });
 
   it("BR-15 derivation selects by priority and falls back", () => {
-    const preferred = { id: "p", shortName: "CENTRO", priority: 1, hasAllItems: false, active: true };
+    const preferred = {
+      id: "p",
+      shortName: "CENTRO",
+      priority: 1,
+      hasAllItems: false,
+      active: true,
+    };
     const candidates = [
       { id: "a", shortName: "NORTE", priority: 2, hasAllItems: true, active: true },
       { id: "b", shortName: "SUR", priority: 1, hasAllItems: true, active: true },
