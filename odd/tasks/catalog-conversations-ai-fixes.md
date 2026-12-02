@@ -25,7 +25,7 @@ T1 | S5-S6 | parent inline, shared diagnostic recorder foundation | done | RED m
 T2 | S1-S2 | gentle-ai-worker + independent verifier (Risk item 1) | done | GREEN 15 parser + 14 DB + 17 renderer tests, independent PASS; commits `0506fc4` + `0c15508`.
 T3 | S4-S6 | gentle-ai-worker + parent polling test | done | GREEN 10 focused API + 15 regression + 1 polling tests, admin build; commit `6a867f0`.
 T4 | S3,S6-S8 | gentle-ai-worker + parent database verification | done | Parser 3/3 + integration 7/7 GREEN; commit `5a28108`.
-T5 | S1-S8 | gentle-ai-worker (context backstop), docs/help and full suite; parent spot check | done | 81 unit + 58 integration + polling, typecheck/build/lint GREEN; this work-unit commit.
+T5 | S1-S8 | gentle-ai-worker (context backstop), docs/help and full suite; parent spot check | done | 81 unit + 58 integration + polling, typecheck/build/lint GREEN; commit `e35726e`.
 
 ## Log
 
@@ -67,3 +67,5 @@ L10. T3 commit `6a867f0` (one coherent conversation/outbound/diagnostics unit wi
 L11. T4 commit `5a28108` (856 insertions, one coherent AI-state/prompt unit with integration coverage). Combined T3+T4 ASSESS from `0c15508`: medium, 1849 lines, `reviewDue=false`, reason `under_budget`; no native review was started and the pending boundary remains `0c15508`. Context backstop fired at final seam/docs work, so T5 is delegated as a bounded docs/checks unit; parent retains integration fixes, task evidence and delivery decisions.
 
 L12. T5 docs/checks worker completed S1-S8 documentation in `README.md` and `docs/testing-guide.md`, explicitly distinguishing agentNotes guidance from automatic training. Full observed GREEN: 81 unit/contract tests, 58 integration tests in 16 files, polling 1/1, all-workspace typecheck and build, lint (219 files; two pre-existing design HTML specificity warnings), and `git diff --check`. Parent spot check repeated `npm test`: 81/81 passed. Workspace ASSESS after the docs writer could not obtain a native tier because the unrelated untracked PDF needed explicit selection; its plan kept writer self-verification and no independent verifier (Risk: none). Not automatically verified: interactive browser behavior, real WhatsApp/LLM delivery and physical printing; providers were mocked and ESC/POS bytes asserted. No push/PR/deploy performed.
+
+L13. T5 commit `e35726e`. Final committed ASSESS from `0c15508` over conversations + AI + docs: medium, 1918 lines, `reviewDue=false`, reason `under_budget`; no additional native review was started. Feature implementation and all runnable authorized checks are closed. Risk for the docs-only closure: none.
