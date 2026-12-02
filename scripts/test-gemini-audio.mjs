@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { Buffer } from "node:buffer";
 
 const apiKey = process.env.CHAT_API_KEY;
 const model = process.env.CHAT_MODEL || "gemini-3.5-flash-lite";
@@ -23,8 +22,14 @@ const res = await fetch(url, {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({
-    systemInstruction: { parts: [{ text: "Transcribí el audio a texto en español. Devolvé SOLO el texto transcrito." }] },
-    contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime, data: audio.toString("base64") } }] }],
+    systemInstruction: {
+      parts: [
+        { text: "Transcribí el audio a texto en español. Devolvé SOLO el texto transcrito." },
+      ],
+    },
+    contents: [
+      { role: "user", parts: [{ inlineData: { mimeType: mime, data: audio.toString("base64") } }] },
+    ],
     generationConfig: { temperature: 0 },
   }),
 });

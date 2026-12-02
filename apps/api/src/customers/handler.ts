@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import type { WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { geminiTranscribe } from "../llm/gemini.js";
 import { mapParsedItemsToProducts, parseCustomerOrder } from "../orders/parser.js";
 import {
   cancelOrder,
@@ -13,7 +14,6 @@ import {
   validateOrder,
 } from "../orders/service.js";
 import type { SttProvider } from "../stt/interface.js";
-import { geminiTranscribe } from "../llm/gemini.js";
 import { processOnboardingStep, startOnboarding } from "./onboarding.js";
 
 export interface CustomerDeps {
@@ -75,7 +75,12 @@ export async function handleCustomerMessage(
   if (type === "audio" && mediaId) {
     try {
       audioBuffer = await deps.channel.downloadMedia(mediaId);
-      messageText = await geminiTranscribe(deps.llmApiKey, deps.llmModel, audioBuffer, audioMimeType);
+      messageText = await geminiTranscribe(
+        deps.llmApiKey,
+        deps.llmModel,
+        audioBuffer,
+        audioMimeType,
+      );
     } catch {
       await deps.channel.sendText(phoneE164, "No pude entender el audio. ¿Me lo podés escribir?");
       return;
@@ -158,7 +163,11 @@ export async function handleCustomerMessage(
     if (CONFIRM_WORDS.has(normalized)) {
       // Read order status BEFORE confirming (for kind determination).
       const preRows = await deps.database
-        .select({ status: schema.order.status, version: schema.order.version, fulfillingBranchId: schema.order.fulfillingBranchId })
+        .select({
+          status: schema.order.status,
+          version: schema.order.version,
+          fulfillingBranchId: schema.order.fulfillingBranchId,
+        })
         .from(schema.order)
         .where(eq(schema.order.id, pendingOrderId))
         .limit(1);
@@ -203,7 +212,10 @@ export async function handleCustomerMessage(
         .where(eq(schema.order.id, pendingOrderId))
         .limit(1);
       const postOrder = postRows[0];
-      const version = postOrder?.version ?? 1;
+      if (!postOrder) {
+        throw new Error(`order ${pendingOrderId} is missing after confirmation`);
+      }
+      const version = postOrder.version;
       const kind = wasDraft ? "NEW" : "MODIFICATION";
       if (kind === "MODIFICATION") {
         const { supersedeOldJobs } = await import("../printing/queue.js");
@@ -212,11 +224,12 @@ export async function handleCustomerMessage(
       const { buildPrintJobData, isBranchClosed } = await import("../printing/build-job-data.js");
       const { createPrintJob } = await import("../printing/queue.js");
       const data = await buildPrintJobData(deps.database, pendingOrderId, kind, version);
-      const held = await isBranchClosed(deps.database, postOrder!.fulfillingBranchId as string);
+      const branchId = postOrder.fulfillingBranchId as string;
+      const held = await isBranchClosed(deps.database, branchId);
       await createPrintJob(deps.database, {
         orderId: pendingOrderId,
         orderVersion: version,
-        branchId: postOrder!.fulfillingBranchId as string,
+        branchId,
         kind,
         data,
         held,

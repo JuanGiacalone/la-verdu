@@ -1,4 +1,4 @@
-import { Buffer } from "node:buffer";
+import type { Buffer } from "node:buffer";
 
 /**
  * Calls Google Gemini's native generateContent endpoint with optional inline

@@ -8,8 +8,8 @@ import {
 import type { WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import type { SttProvider } from "../stt/interface.js";
 import { geminiGenerate } from "../llm/gemini.js";
+import type { SttProvider } from "../stt/interface.js";
 
 export interface StaffMessageContext {
   readonly phoneE164: string;
@@ -100,12 +100,17 @@ export async function handleStaffMessage(
   // Get text content (transcribe if audio) using Gemini single-API multimodal.
   let messageText = text ?? "";
   let audioBuffer: Buffer | undefined;
-  let audioMimeType = "audio/ogg";
+  const audioMimeType = "audio/ogg";
   if (type === "audio" && mediaId) {
     try {
       audioBuffer = await deps.channel.downloadMedia(mediaId);
       const { geminiTranscribe } = await import("../llm/gemini.js");
-      messageText = await geminiTranscribe(deps.llmApiKey, deps.llmModel, audioBuffer, audioMimeType);
+      messageText = await geminiTranscribe(
+        deps.llmApiKey,
+        deps.llmModel,
+        audioBuffer,
+        audioMimeType,
+      );
     } catch {
       await deps.channel.sendText(phoneE164, "No pude entender el audio. ¿Me lo podés escribir?");
       return;
