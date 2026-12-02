@@ -17,6 +17,7 @@ export function CatalogPage() {
   const [unit, setUnit] = useState<"KG" | "UNIT" | "BUNCH">("KG");
   const [aliasInputs, setAliasInputs] = useState<Record<string, string>>({});
   const [csvResult, setCsvResult] = useState<string | null>(null);
+  const [csvErrors, setCsvErrors] = useState<readonly string[]>([]);
 
   async function load() {
     try {
@@ -85,25 +86,25 @@ export function CatalogPage() {
   async function handleCsv(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    // POS exports are ISO-8859-1; decode as Latin-1 to keep accents.
+    setError(null);
+    setCsvResult(null);
+    setCsvErrors([]);
     const buffer = await file.arrayBuffer();
     let text: string;
     try {
-      text = new TextDecoder("iso-8859-1").decode(buffer);
+      // The new export is UTF-8; fatal decoding keeps legacy Latin-1 accents intact.
+      text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
     } catch {
-      text = await file.text();
+      text = new TextDecoder("iso-8859-1").decode(buffer);
     }
     try {
       const r = await importCsv(text);
       setCsvResult(
         `Importados ${r.imported}, saltados ${r.skipped}, errores ${r.errors.length}, total ${r.total}`,
       );
-      if (r.errors.length > 0) {
-        console.error("Errores de importación CSV:", r.errors);
-      }
+      setCsvErrors(r.errors);
       await load();
     } catch (err) {
-      console.error("Error al importar CSV:", err);
       setError(err instanceof Error ? err.message : "Error");
     }
   }
@@ -116,6 +117,16 @@ export function CatalogPage() {
         </div>
       )}
       {csvResult && <div className="text-green-700">{csvResult}</div>}
+      {csvErrors.length > 0 && (
+        <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <p className="font-medium">Detalle de errores de importación:</p>
+          <ul className="list-disc pl-5">
+            {csvErrors.map((message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <form onSubmit={handleCreate} className="bg-white border rounded p-4 flex gap-2 items-end">
         <div className="flex-1">
@@ -148,6 +159,10 @@ export function CatalogPage() {
 
       <div className="bg-white border rounded p-4">
         <label className="block text-sm font-medium mb-2">Importar CSV (export POS)</label>
+        <p className="mb-2 text-xs text-slate-600">
+          Acepta products-laverdu.csv sin encabezado (UTF-8) y exports con encabezado (Latin-1). Usa
+          Precio Lista 1 y une productos existentes por nombre normalizado o PLU.
+        </p>
         <input type="file" accept=".csv,text/csv" onChange={handleCsv} />
       </div>
 

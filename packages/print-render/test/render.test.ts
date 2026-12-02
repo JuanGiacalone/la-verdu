@@ -43,6 +43,17 @@ describe("renderPrintJob", () => {
     expect(result.preview).not.toContain("Calidad");
   });
 
+  it("renders the exact PLU item line in preview and ESC/POS bytes", () => {
+    const result = renderPrintJob({
+      ...baseData,
+      items: [{ quantity: 1, unit: "UNIT", productName: "Bolsa Leña", plu: "915" }],
+    });
+    const expectedLine = `${"1 u".padEnd(12)}PLU 915 - Bolsa Lena`;
+
+    expect(result.preview.split("\n")).toContain(expectedLine);
+    expect(new TextDecoder("iso-8859-1").decode(result.bytes)).toContain(`${expectedLine}\n`);
+  });
+
   it("formats half kilo as 1/2", () => {
     const result = renderPrintJob(baseData);
     expect(result.preview).toContain("1/2 kg");

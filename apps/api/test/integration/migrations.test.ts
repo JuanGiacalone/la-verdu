@@ -52,6 +52,10 @@ describe.skipIf(!testDatabaseUrl)("migrations are versioned and reversible (RNF-
     expect(await triggerExists("audit_log_append_only")).toBe(true);
 
     await rollbackMigrations(url, 1);
+    expect(await columnExists("product", "plu")).toBe(false);
+    expect(await publicTables()).toHaveLength(21);
+
+    await rollbackMigrations(url, 1);
     expect(await columnExists("business", "agent_notes")).toBe(false);
     expect(await publicTables()).toHaveLength(21);
 
@@ -87,6 +91,7 @@ describe.skipIf(!testDatabaseUrl)("migrations are versioned and reversible (RNF-
     expect(await columnExists("payment_method", "active")).toBe(true);
     expect(await columnExists("admin_user", "id")).toBe(true);
     expect(await columnExists("product", "reference_price")).toBe(true);
+    expect(await columnExists("product", "plu")).toBe(true);
     expect(await columnExists("business", "name")).toBe(true);
     expect(await columnExists("business", "agent_notes")).toBe(true);
   });

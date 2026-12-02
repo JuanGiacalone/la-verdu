@@ -154,6 +154,7 @@ export const customer = pgTable(
 export const product = pgTable("product", {
   id: uuid("id").primaryKey().defaultRandom(),
   officialName: varchar("official_name", { length: 80 }).notNull().unique(),
+  plu: varchar("plu", { length: 40 }).unique(),
   unit: productUnit("unit").notNull(),
   referencePrice: numeric("reference_price", { precision: 12, scale: 2 }),
   active: boolean("active").notNull().default(true),

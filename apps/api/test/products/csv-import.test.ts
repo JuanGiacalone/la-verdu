@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { extractProducts, parseCsv } from "../../src/products/csv-import.js";
 
@@ -56,10 +57,10 @@ describe("extractProducts", () => {
     const { products, errors } = extractProducts(rows);
     expect(errors).toEqual([]);
     expect(products).toEqual([
-      { officialName: "Lechuga Manteca", unit: "KG", referencePrice: null },
-      { officialName: "Lechuga Crespa", unit: "KG", referencePrice: null },
-      { officialName: "Banana Brasil", unit: "KG", referencePrice: null },
-      { officialName: "Maple Huevo Color", unit: "UNIT", referencePrice: null },
+      { officialName: "Lechuga Manteca", plu: "3", unit: "KG", referencePrice: null },
+      { officialName: "Lechuga Crespa", plu: "6", unit: "KG", referencePrice: null },
+      { officialName: "Banana Brasil", plu: "84", unit: "KG", referencePrice: null },
+      { officialName: "Maple Huevo Color", plu: "107", unit: "UNIT", referencePrice: null },
     ]);
   });
 
@@ -70,7 +71,9 @@ describe("extractProducts", () => {
     ];
     const { products, errors } = extractProducts(rows);
     expect(errors).toEqual([]);
-    expect(products).toEqual([{ officialName: "Verdeo", unit: "KG", referencePrice: null }]);
+    expect(products).toEqual([
+      { officialName: "Verdeo", plu: null, unit: "KG", referencePrice: null },
+    ]);
   });
 
   it("extracts the reference price from 'Precio Lista 1'", () => {
@@ -83,9 +86,9 @@ describe("extractProducts", () => {
     const { products, errors } = extractProducts(rows);
     expect(errors).toEqual([]);
     expect(products).toEqual([
-      { officialName: "Tomate", unit: "KG", referencePrice: 1200 },
-      { officialName: "Banana", unit: "KG", referencePrice: 850.5 },
-      { officialName: "Lechuga", unit: "UNIT", referencePrice: null },
+      { officialName: "Tomate", plu: null, unit: "KG", referencePrice: 1200 },
+      { officialName: "Banana", plu: null, unit: "KG", referencePrice: 850.5 },
+      { officialName: "Lechuga", plu: null, unit: "UNIT", referencePrice: null },
     ]);
   });
 
@@ -114,6 +117,98 @@ describe("extractProducts", () => {
       ["Banana", "Peso"],
     ];
     const { products } = extractProducts(rows);
-    expect(products).toEqual([{ officialName: "Banana", unit: "KG", referencePrice: null }]);
+    expect(products).toEqual([
+      { officialName: "Banana", plu: null, unit: "KG", referencePrice: null },
+    ]);
+  });
+
+  it("uses list 1 instead of list 2 or promotion prices, including zero", () => {
+    const rows = [
+      [
+        "Descripción",
+        "Número de PLU",
+        "Precio Lista 2",
+        "Precio promoción 1",
+        "Precio Lista 1",
+        "Tipo de Venta",
+      ],
+      ["Cajon", "903", "999", "1", "0", "Unidad"],
+    ];
+    expect(extractProducts(rows)).toEqual({
+      products: [{ officialName: "Cajon", plu: "903", unit: "UNIT", referencePrice: 0 }],
+      errors: [],
+    });
+  });
+
+  it("parses headerless rows and quoted commas in product names", () => {
+    const rows = parseCsv('OTROS,999,"Bolsa, grande",999,0,999,Unidad');
+    expect(extractProducts(rows)).toEqual({
+      products: [{ officialName: "Bolsa, grande", plu: "999", unit: "UNIT", referencePrice: 0 }],
+      errors: [],
+    });
+  });
+
+  it("imports all 207 products from the real headerless UTF-8 export", () => {
+    const csv = readFileSync(new URL("../../../../products-laverdu.csv", import.meta.url), "utf8");
+    const rows = parseCsv(csv);
+    const { products, errors } = extractProducts(rows);
+
+    expect(rows).toHaveLength(207);
+    expect(rows.find((row) => row[2] === "Durazno")).toHaveLength(43);
+    expect(errors).toEqual([]);
+    expect(products).toHaveLength(207);
+    expect(new Set(products.map((product) => product.plu)).size).toBe(207);
+    expect(products.find((product) => product.officialName === "Piña")).toEqual({
+      officialName: "Piña",
+      plu: "176",
+      unit: "KG",
+      referencePrice: 6000,
+    });
+    expect(products.find((product) => product.officialName === "Piña Unidad")).toMatchObject({
+      plu: "177",
+      unit: "UNIT",
+    });
+    expect(products.find((product) => product.officialName === "Bolsa Leña")).toEqual({
+      officialName: "Bolsa Leña",
+      plu: "915",
+      unit: "UNIT",
+      referencePrice: 4800,
+    });
+    expect(products.find((product) => product.officialName === "Cajon")).toMatchObject({
+      plu: "903",
+      referencePrice: 0,
+    });
+    expect(products.filter((product) => product.officialName.startsWith("EJEMPLO"))).toHaveLength(
+      2,
+    );
+  });
+
+  it("keeps the legacy headed Latin-1 export working", () => {
+    const buffer = readFileSync(new URL("../../../../articulos de prueba.csv", import.meta.url));
+    const { products, errors } = extractProducts(
+      parseCsv(new TextDecoder("iso-8859-1").decode(buffer)),
+    );
+
+    expect(errors).toEqual([]);
+    expect(products.slice(0, 3)).toEqual([
+      {
+        officialName: "EJEMPLO POR PESO",
+        plu: "1",
+        unit: "KG",
+        referencePrice: 100,
+      },
+      {
+        officialName: "EJEMPLO UNITARIO",
+        plu: "2",
+        unit: "UNIT",
+        referencePrice: 200,
+      },
+      {
+        officialName: "Lechuga Manteca",
+        plu: "3",
+        unit: "KG",
+        referencePrice: null,
+      },
+    ]);
   });
 });

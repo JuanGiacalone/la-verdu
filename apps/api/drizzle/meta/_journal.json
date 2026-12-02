@@ -57,6 +57,13 @@
       "when": 1793637994490,
       "tag": "0007_business_agent_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1793637994491,
+      "tag": "0008_product_plu",
+      "breakpoints": true
     }
   ]
 }

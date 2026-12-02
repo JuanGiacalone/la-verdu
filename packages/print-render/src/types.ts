@@ -6,6 +6,7 @@ export interface PrintItem {
   readonly quantity: number;
   readonly unit: "KG" | "UNIT" | "BUNCH";
   readonly productName: string;
+  readonly plu?: string;
 }
 
 export interface PrintJobData {

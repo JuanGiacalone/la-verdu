@@ -59,11 +59,15 @@ export async function buildPrintJobData(
     .from(schema.orderItem)
     .where(eq(schema.orderItem.orderId, orderId));
   const products = await db.select().from(schema.product);
-  const items = itemsRows.map((it) => ({
-    quantity: Number(it.quantity),
-    unit: it.unit as "KG" | "UNIT" | "BUNCH",
-    productName: products.find((p) => p.id === it.productId)?.officialName ?? it.productId,
-  }));
+  const items = itemsRows.map((it) => {
+    const product = products.find((p) => p.id === it.productId);
+    return {
+      quantity: Number(it.quantity),
+      unit: it.unit as "KG" | "UNIT" | "BUNCH",
+      productName: product?.officialName ?? it.productId,
+      plu: product?.plu ?? undefined,
+    };
+  });
   let paymentMethodName = "";
   if (order.paymentMethodId) {
     const pmRows = await db

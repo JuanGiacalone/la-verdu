@@ -21,9 +21,9 @@ S8. User: "Tambien me gustaria preparar a la IA de alguna manera para que aprend
 
 ## Tasks
 
-T1 | S5-S6 | parent inline, shared diagnostic recorder foundation | done | RED missing module observed; GREEN 1 test + API typecheck; this work-unit commit.
-T2 | S1-S2 | gentle-ai-worker, parallel disjoint catalog/PLU unit (several files and >100 lines) | in_progress | RED/GREEN pending; commit pending.
-T3 | S4-S6 | gentle-ai-worker, parallel disjoint conversations/diagnostics unit (several files and >100 lines) | pending | RED/GREEN pending; commit pending.
+T1 | S5-S6 | parent inline, shared diagnostic recorder foundation | done | RED missing module observed; GREEN 1 test + API typecheck; commit `6d11825`.
+T2 | S1-S2 | gentle-ai-worker + independent verifier (Risk item 1) | done | GREEN 15 parser + 14 DB + 17 renderer tests, independent PASS; this work-unit commit.
+T3 | S4-S6 | gentle-ai-worker, parallel disjoint conversations/diagnostics unit (several files and >100 lines) | in_progress | Worker 10/10 integration + 15/15 regression tests; parent readback/commit pending.
 T4 | S3,S6-S8 | gentle-ai-worker, parallel disjoint AI-flow/prompt unit (several files and >100 lines) | pending | RED/GREEN pending; commit pending.
 T5 | S1-S8 | parent inline seam review, docs/help, focused spot checks and full suite | pending | commit pending.
 
@@ -53,3 +53,7 @@ L3. Explorer evidence: the new CSV has 207 headerless UTF-8 rows and 43 position
 L4. Baseline reproduction observed with the real file: `npx tsx -e ...parseCsv/extractProducts...` returned `{ rows: 207, products: 0, errors: ["No se encontró la columna \"Descripción\" en el encabezado."] }`.
 
 L5. T1 RED: `npm test -w @la-verdu/api -- test/diagnostics.test.ts` failed because `src/diagnostics.js` did not exist. GREEN after the minimal recorder: 1/1 test passed, API TypeScript passed, Biome and `git diff --check` passed. The recorder reuses `audit_log` and recursively redacts sensitive keys.
+
+L6. T1 commit `6d11825eb16501413c9a75c040e4d8883599b418`. Native ASSESS from base `e8b0a0082b1ff6a840b81723b015ba7ad462b880`: medium, 128 lines, `reviewDue=false`, reason `under_budget`; the pending review boundary remains `e8b0a0082b1ff6a840b81723b015ba7ad462b880`. Commit tooling noted that `dev` already contained 43 commits/5571 authored lines over `origin/master` before this feature; publishing is not authorized and `ask-on-risk` remains recorded.
+
+L7. Parallel writers returned. Workspace ASSESS with Risk item 1 escalation selected writer self-verification plus an independent verifier; native workspace assessment was unavailable because untracked paths required explicit selection, so no native tier was inferred. T2 initially lacked DB proof (`ECONNREFUSED 127.0.0.1:5433`). Parent created a disposable PostgreSQL instance under `/tmp`; T2 then passed 15 parser, 14 database/migration and 17 renderer tests plus API/admin typechecks. Parent added a RED/GREEN regression proving that a CSV without a price column cannot erase an existing price, and updated migration rollback coverage for 0008. Independent `gentle-ai-verify` returned PASS for S1/S2 with no blockers or unrun T2 checks, including real API import/reimport (205 inserted + 2 merged, then 207 merged), populated-schema migration/rollback, exact PLU rendering and conflict immutability.

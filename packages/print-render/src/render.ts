@@ -1,4 +1,4 @@
-import type { PrintJobData, RenderedPrint } from "./types.js";
+import type { PrintItem, PrintJobData, RenderedPrint } from "./types.js";
 
 const WIDTH = 48;
 
@@ -87,6 +87,11 @@ function formatUnit(unit: "KG" | "UNIT" | "BUNCH"): string {
   return "atado";
 }
 
+function formatItemName(item: PrintItem): string {
+  const name = stripAccents(item.productName);
+  return item.plu ? `PLU ${stripAccents(item.plu)} - ${name}` : name;
+}
+
 function formatDate(date: Date): string {
   const dd = String(date.getDate()).padStart(2, "0");
   const mm = String(date.getMonth() + 1).padStart(2, "0");
@@ -173,7 +178,7 @@ function buildPreview(data: PrintJobData): string {
   // Items.
   for (const item of data.items) {
     const qtyStr = `${formatQuantity(item.quantity, item.unit)} ${formatUnit(item.unit)}`;
-    const name = stripAccents(item.productName);
+    const name = formatItemName(item);
     const qtyCol = padRight(qtyStr, 12);
     if (name.length <= 32) {
       lines.push(qtyCol + name);
@@ -322,7 +327,7 @@ function buildBytes(data: PrintJobData): Uint8Array {
   // Items.
   for (const item of data.items) {
     const qtyStr = `${formatQuantity(item.quantity, item.unit)} ${formatUnit(item.unit)}`;
-    const name = stripAccents(item.productName);
+    const name = formatItemName(item);
     const qtyCol = padRight(qtyStr, 12);
     if (name.length <= 32) {
       bytes.push(...textToBytes(qtyCol + name));
