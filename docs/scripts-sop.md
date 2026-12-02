@@ -695,14 +695,14 @@ ssh owl@<TAILSCALE_HOST> 'sudo rsync -az --delete --exclude=.env --exclude=stage
 
 **`rsync` tiene que existir en los dos lados** (tu máquina y el host). El host lo instala `scripts/install-host-config.sh` de forma idempotente, junto con `docker-buildx`; si falta, el release no tiene forma de borrar archivos y el host se desvía del commit en silencio. `/opt/la-verdu` mezcla el release espejado con estado que es sólo del host, y por eso cada uno necesita su exclude:
 
-| Ruta | Qué es |
-|---|---|
-| `.env` | secretos de producción/stage |
-| `stage.tailscale.yml` | overlay de compose que existe sólo en el host |
-| `.deployed-revision` | revisión registrada por el release |
-| `.atl` | registro local de skills del agente |
-| `stage.env.template` | plantilla de variables de stage armada a mano en el host |
-| `/setup-env.sh` | copia vieja del script (hoy vive en `scripts/setup-env.sh`); puede tener valores reales |
+| Ruta                  | Qué es                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------- |
+| `.env`                | secretos de producción/stage                                                            |
+| `stage.tailscale.yml` | overlay de compose que existe sólo en el host                                           |
+| `.deployed-revision`  | revisión registrada por el release                                                      |
+| `.atl`                | registro local de skills del agente                                                     |
+| `stage.env.template`  | plantilla de variables de stage armada a mano en el host                                |
+| `/setup-env.sh`       | copia vieja del script (hoy vive en `scripts/setup-env.sh`); puede tener valores reales |
 3. **Build y recreate en el host.** Usá siempre este conjunto exacto, el nombre de proyecto explícito y la IP de Tailscale en la misma línea que `sudo`:
 ```bash
 BASE="--project-directory /opt/la-verdu/infra/compose --env-file /opt/la-verdu/.env \
