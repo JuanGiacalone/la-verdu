@@ -46,6 +46,7 @@ export function App() {
             <Route path="/printing" element={<PrintingPage />} />
             <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/audit" element={<AuditPage />} />
+            <Route path="/diagnostics" element={<AuditPage />} />
             <Route path="/config" element={<ConfigPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

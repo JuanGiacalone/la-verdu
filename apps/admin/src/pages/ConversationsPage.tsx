@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client.js";
 import { getConversation, listConversations, resolveConversation } from "../api/endpoints.js";
 import type { Conversation } from "../api/types.js";
+import { startConversationPolling } from "./conversationPolling.js";
 
 interface ConvDetail extends Conversation {
   messages: {
@@ -19,6 +20,8 @@ export function ConversationsPage() {
   const [selected, setSelected] = useState<ConvDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
+  const [sending, setSending] = useState(false);
+  const selectedId = selected?.id;
 
   async function load() {
     try {
@@ -28,12 +31,35 @@ export function ConversationsPage() {
     }
   }
   useEffect(() => {
-    load();
-  }, []);
+    let active = true;
+
+    async function refresh() {
+      try {
+        const [nextConversations, nextSelected] = await Promise.all([
+          listConversations(),
+          selectedId ? getConversation(selectedId) : Promise.resolve(null),
+        ]);
+        if (!active) return;
+        setConvs(nextConversations);
+        if (nextSelected) {
+          setSelected(nextSelected as ConvDetail);
+        }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Error");
+      }
+    }
+
+    const stopPolling = startConversationPolling(refresh);
+    return () => {
+      active = false;
+      stopPolling();
+    };
+  }, [selectedId]);
 
   async function open(id: string) {
     try {
-      setSelected((await getConversation(id)) as ConvDetail);
+      const detail = (await getConversation(id)) as ConvDetail;
+      setSelected((current) => (!current || current.id === id ? detail : current));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
     }
@@ -53,17 +79,29 @@ export function ConversationsPage() {
   async function handleReply(e: React.FormEvent) {
     e.preventDefault();
     if (!selected || !reply.trim()) return;
-    // Send reply via admin endpoint.
-    await apiFetch(`/admin/conversations/${selected.id}/reply`, {
-      method: "POST",
-      body: JSON.stringify({ text: reply }),
-    });
-    setReply("");
-    await open(selected.id);
+    setSending(true);
+    try {
+      await apiFetch(`/admin/conversations/${selected.id}/reply`, {
+        method: "POST",
+        body: JSON.stringify({ text: reply }),
+      });
+      setReply("");
+      await open(selected.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo enviar la respuesta.");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
     <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold">Conversaciones</h1>
+        <p className="text-sm text-slate-500">
+          La lista y la conversación abierta se actualizan cada 10 segundos.
+        </p>
+      </div>
       {error && <div className="text-red-600">{error}</div>}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-white border rounded overflow-y-auto max-h-[70vh]">
@@ -137,9 +175,10 @@ export function ConversationsPage() {
                 />
                 <button
                   type="submit"
-                  className="bg-brand-700 hover:bg-brand-900 text-white rounded px-4 py-2"
+                  disabled={sending}
+                  className="bg-brand-700 hover:bg-brand-900 disabled:opacity-50 text-white rounded px-4 py-2"
                 >
-                  Enviar
+                  {sending ? "Enviando…" : "Enviar"}
                 </button>
               </form>
             </div>

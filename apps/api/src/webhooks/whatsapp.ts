@@ -2,12 +2,14 @@ import { Readable } from "node:stream";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
+  enableWhatsAppOutboundPersistence,
   parseWebhookPayload,
   verifyWebhookSignature,
   type WhatsAppChannel,
 } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { recordDiagnostic } from "../diagnostics.js";
 
 export interface WebhookDeps {
   readonly database: Database;
@@ -45,6 +47,9 @@ async function captureRawBody(
 }
 
 export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps): void {
+  enableWhatsAppOutboundPersistence(deps.channel, deps.database);
+  app.decorate("whatsappChannel", deps.channel);
+
   // Handshake verification (GET).
   app.get("/webhooks/whatsapp", async (request, reply) => {
     const query = request.query as Record<string, string>;
@@ -123,6 +128,14 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
           type: msg.type === "text" ? "TEXT" : msg.type === "audio" ? "AUDIO" : "OTHER",
           bodyText: msg.text ?? null,
         });
+        const lastInboundAt =
+          Number.isFinite(msg.timestamp) && msg.timestamp > 0
+            ? new Date(msg.timestamp * 1000)
+            : new Date();
+        await deps.database
+          .update(schema.conversation)
+          .set({ lastInboundAt, updatedAt: new Date() })
+          .where(eq(schema.conversation.id, convId));
       }
 
       // Check if sender is staff.
@@ -145,8 +158,36 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
           isStaff: senderIsStaff,
         });
       } catch (error) {
-        // Log but don't crash; the message is already stored.
-        console.error("Error processing message:", error);
+        if (convId) {
+          await recordDiagnostic(deps.database, {
+            action: "AI_PROCESSING_ERROR",
+            entity: "conversation",
+            entityId: convId,
+            details: {
+              stage: "message_processing",
+              messageType: msg.type,
+              errorName: error instanceof Error ? error.name : "Error",
+            },
+          }).catch(() => {});
+        }
+        try {
+          await deps.channel.sendText(
+            msg.from,
+            "Tuve un problema procesando tu mensaje. Intentemos de nuevo en unos segundos.",
+          );
+        } catch (fallbackError) {
+          if (convId) {
+            await recordDiagnostic(deps.database, {
+              action: "WHATSAPP_FALLBACK_ERROR",
+              entity: "conversation",
+              entityId: convId,
+              details: {
+                stage: "customer_fallback",
+                errorName: fallbackError instanceof Error ? fallbackError.name : "Error",
+              },
+            }).catch(() => {});
+          }
+        }
       }
     }
   });

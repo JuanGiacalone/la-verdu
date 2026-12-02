@@ -23,6 +23,12 @@ export function AuditPage() {
 
   return (
     <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold">Diagnóstico y auditoría</h1>
+        <p className="text-sm text-slate-500">
+          Revisá los eventos estructurados de la IA y de la aplicación, incluidos sus errores.
+        </p>
+      </div>
       {error && <div className="text-red-600">{error}</div>}
       <div className="bg-white border rounded p-4 flex gap-3">
         <input
@@ -37,6 +43,13 @@ export function AuditPage() {
           value={action}
           onChange={(e) => setAction(e.target.value)}
         />
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="border rounded px-3 py-2 hover:bg-slate-50"
+        >
+          Actualizar
+        </button>
       </div>
       <div className="bg-white border rounded overflow-x-auto">
         <table className="w-full text-sm">
@@ -47,6 +60,7 @@ export function AuditPage() {
               <th className="text-left p-2">Acción</th>
               <th className="text-left p-2">Entidad</th>
               <th className="text-left p-2">ID</th>
+              <th className="text-left p-2">Detalle</th>
             </tr>
           </thead>
           <tbody>
@@ -57,6 +71,18 @@ export function AuditPage() {
                 <td className="p-2">{e.action}</td>
                 <td className="p-2">{e.entity}</td>
                 <td className="p-2">{e.entityId ?? "—"}</td>
+                <td className="p-2 max-w-xl">
+                  {e.afterJson == null && e.beforeJson == null ? (
+                    "—"
+                  ) : (
+                    <details>
+                      <summary className="cursor-pointer text-brand-700">Ver detalle</summary>
+                      <pre className="mt-2 whitespace-pre-wrap break-words text-xs">
+                        {JSON.stringify(e.afterJson ?? e.beforeJson, null, 2)}
+                      </pre>
+                    </details>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

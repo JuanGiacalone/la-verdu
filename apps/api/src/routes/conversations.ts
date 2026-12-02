@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { persistWhatsAppOutboundMessage, type WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 
@@ -55,16 +56,29 @@ export function registerConversationRoutes(app: FastifyInstance, database: Datab
       .from(schema.conversation)
       .where(eq(schema.conversation.id, id))
       .limit(1);
-    if (convRows.length === 0) {
+    const conversation = convRows[0];
+    if (!conversation) {
       return reply.code(404).send({ error: "Conversación no encontrada." });
     }
-    await database.insert(schema.message).values({
-      waMessageId: `admin-${crypto.randomUUID()}`,
-      conversationId: id,
-      direction: "OUTBOUND",
-      type: "TEXT",
-      bodyText: body.data.text,
-    });
-    return reply.code(200).send({ ok: true });
+    const channel = (app as FastifyInstance & { whatsappChannel?: WhatsAppChannel })
+      .whatsappChannel;
+    if (!channel) {
+      return reply.code(503).send({ error: "WhatsApp no está configurado." });
+    }
+
+    try {
+      const waMessageId = await channel.sendText(conversation.phoneE164, body.data.text);
+      await persistWhatsAppOutboundMessage(
+        database,
+        conversation.phoneE164,
+        waMessageId,
+        body.data.text,
+      );
+      return reply.code(200).send({ ok: true, waMessageId });
+    } catch {
+      return reply
+        .code(502)
+        .send({ error: "No se pudo enviar el mensaje por WhatsApp. Intentá nuevamente." });
+    }
   });
 }
