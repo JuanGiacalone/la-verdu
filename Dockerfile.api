@@ -6,6 +6,12 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY packages/print-render/package.json packages/print-render/
+# apps/api declares @la-verdu/domain and @la-verdu/messages-es-ar as workspace
+# dependencies, so their manifests must exist before `npm ci` resolves the
+# workspace tree. Without these lines npm ci fails: the lockfile describes
+# workspaces that are not present in the build context yet.
+COPY packages/domain/package.json packages/domain/
+COPY packages/messages-es-ar/package.json packages/messages-es-ar/
 RUN npm ci
 COPY . .
 RUN npm run build -w @la-verdu/print-render
