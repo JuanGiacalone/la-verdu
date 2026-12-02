@@ -1,6 +1,6 @@
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { createLogger, maskPhone } from "../src/logging.js";
+import { createLogger, maskPhone, maskSecretsInUrl } from "../src/logging.js";
 
 describe("maskPhone", () => {
   it("keeps the country prefix and the last four digits", () => {
@@ -46,5 +46,51 @@ describe("createLogger", () => {
     logger.info("contact +5491155554521 failed");
 
     expect(lines.join("")).not.toContain("+5491155554521");
+  });
+});
+
+describe("maskSecretsInUrl", () => {
+  it("masks the webhook verify token but keeps the rest of the query", () => {
+    const masked = maskSecretsInUrl(
+      "/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=AQ.Ab8RN6secret&hub.challenge=12345",
+    );
+
+    expect(masked).not.toContain("AQ.Ab8RN6secret");
+    expect(masked).toContain("hub.mode=subscribe");
+    expect(masked).toContain("hub.challenge=12345");
+    expect(masked).toContain("hub.verify_token=REDACTED");
+  });
+
+  it("leaves a URL without secrets untouched", () => {
+    const url = "/health/ready?probe=1";
+    expect(maskSecretsInUrl(url)).toBe(url);
+  });
+
+  it("leaves a URL without a query string untouched", () => {
+    expect(maskSecretsInUrl("/metrics")).toBe("/metrics");
+  });
+
+  it("keeps request logs free of the verify token", () => {
+    const lines: string[] = [];
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        lines.push(chunk.toString());
+        callback();
+      },
+    });
+    const logger = createLogger({ level: "info", destination: stream });
+
+    logger.info(
+      {
+        req: {
+          method: "GET",
+          url: "/webhooks/whatsapp?hub.verify_token=SECRET-VALUE&hub.challenge=1",
+        },
+      },
+      "incoming request",
+    );
+
+    expect(lines.join("")).not.toContain("SECRET-VALUE");
+    expect(lines.join("")).toContain("REDACTED");
   });
 });

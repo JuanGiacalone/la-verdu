@@ -32,6 +32,14 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
     const token = query["hub.verify_token"];
     const challenge = query["hub.challenge"];
 
+    // An unset WHATSAPP_VERIFY_TOKEN defaults to "", which would make
+    // `token === deps.verifyToken` true for an empty request parameter and
+    // turn a missing credential into a silent, unexplainable 403 for Meta.
+    // An empty configured token never validates.
+    if (deps.verifyToken.length === 0) {
+      return reply.code(403).send("Forbidden");
+    }
+
     if (mode === "subscribe" && token === deps.verifyToken && challenge) {
       return reply.code(200).send(challenge);
     }

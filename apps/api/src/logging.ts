@@ -22,6 +22,51 @@ const PERSONAL_KEYS = new Set([
 
 const PHONE_IN_TEXT = /\+\d{8,15}/g;
 
+/** Query parameters that carry credentials; they must never reach the logs. */
+const SECRET_QUERY_KEYS = new Set([
+  "hub.verify_token",
+  "verify_token",
+  "token",
+  "access_token",
+  "api_key",
+]);
+
+interface RequestLike {
+  readonly method?: string;
+  readonly url?: string;
+  readonly ip?: string;
+  readonly headers?: Record<string, unknown>;
+  readonly socket?: { readonly remotePort?: number };
+}
+
+/**
+ * Masks credential values inside a request URL while keeping the rest of it
+ * readable, so a request to the webhook handshake does not write the Meta
+ * verify token into the logs.
+ */
+export function maskSecretsInUrl(url: string): string {
+  const queryStart = url.indexOf("?");
+  if (queryStart === -1) {
+    return url;
+  }
+
+  const path = url.slice(0, queryStart);
+  const query = url
+    .slice(queryStart + 1)
+    .split("&")
+    .map((pair) => {
+      const separator = pair.indexOf("=");
+      if (separator === -1) {
+        return pair;
+      }
+      const key = pair.slice(0, separator);
+      return SECRET_QUERY_KEYS.has(decodeURIComponent(key)) ? `${key}=REDACTED` : pair;
+    })
+    .join("&");
+
+  return `${path}?${query}`;
+}
+
 /** Masks a phone number keeping the country prefix and the last four digits. */
 export function maskPhone(phone: string): string {
   const digits = phone.trim();
@@ -56,6 +101,19 @@ export function createLogger(options: LoggerOptions): Logger {
       level: options.level,
       base: { service: "la-verdu-api" },
       timestamp: pino.stdTimeFunctions.isoTime,
+      // Keep the request log shape but never write a credential from the query
+      // string: the webhook handshake carries hub.verify_token.
+      serializers: {
+        req(request: RequestLike) {
+          return {
+            method: request.method,
+            url: maskSecretsInUrl(request.url ?? ""),
+            host: request.headers?.host,
+            remoteAddress: request.ip,
+            remotePort: request.socket?.remotePort,
+          };
+        },
+      },
       redact: {
         paths: redactPaths,
         censor: (value: unknown, path: string[]) => {
