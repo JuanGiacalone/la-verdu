@@ -502,8 +502,47 @@ No aplica: los esquemas anteriores del destino ya fueron borrados. Recuperación
 | Print-agent no conecta | `systemctl`/`journalctl`: URL, branch/token, WebSocket, red o puerto 3000 | `sudo journalctl -u print-agent -n 100 --no-pager`; validar `/opt/print-agent/config.json`, `nc -zv <IP_IMPRESORA> 9100`, health API y regla Tailscale; reinstalar/reiniciar solo con valores correctos (`scripts/install-print-agent.sh`). |
 | No puedo entrar por SSH | Nueva sesión por tailnet y `tailscale ping`: UFW, drop-in sshd, clave/usuario o ban fail2ban | Desde consola: `sudo ufw status verbose`, `sudo sshd -T`, `sudo fail2ban-client status sshd`. El incidente documentado baneó la tailnet con `connection refused` y ping vivo; `sudo fail2ban-client set sshd unbanip 100.x.x.x` y mantené `ignoreip` tailnet de `scripts/harden-vps.sh`. |
 | BuildKit/buildx falla | Falta buildx, daemon JSON inválido, caché/disco o configuración | `sudo docker buildx version`; `sudo dockerd --validate --config-file=/etc/docker/daemon.json`; `sudo docker system df`; aplicar `sudo /opt/la-verdu/scripts/install-host-config.sh --docker-only` y revisar `cd /opt/la-verdu && docker compose -p la-verdu-stage -f infra/compose/prod.yml -f stage.tailscale.yml build api` (`scripts/install-host-config.sh`). |
+| Build muere con `npm error Exit handler never called!` | **No es memoria**, aunque el mensaje no diga nada útil: buscá `EAI_AGAIN` en la salida. Los contenedores heredan `nameserver 100.100.100.100` (MagicDNS de Tailscale), que sólo existe en `tailscale0` del host. Las redes de compose resuelven porque el DNS embebido corre del lado del host; el bridge por defecto y los `RUN` de BuildKit no, y npm agota sus reintentos siempre al mismo tiempo (~140 s). | Diagnóstico: `sudo docker run --rm alpine getent hosts registry.npmjs.org`. Si falla, el daemon debe fijar DNS alcanzable: `"dns": ["1.1.1.1", "8.8.8.8"]` en `infra/host/docker-daemon.json`, y `sudo ./scripts/install-host-config.sh --docker-only`. Verificá después que la API siga resolviendo `db` y nombres externos. |
 | Swap/RAM agotados durante build | VPS 1 GB, pasos concurrentes o caché; `free -h`, `swapon --show`, `dmesg` OOM | BuildKit debe tener `max-parallelism = 1`; construí un servicio por vez y liberá caché. `install-host-config.sh` **no crea swap**. Ampliar/crear swap y editar fstab requiere decisión humana y espacio; verificá luego `free -h` y health. |
 | Backup OK pero cron falla | Defaults dev, GPG/offsite ausente, permisos o `EOF` legacy | Revisá `/var/log/la-verdu-backup.log`, ejecutá manualmente con las mismas env y hacé restore drill. No migres a `backup.sh` para evitar un problema de GPG. |
+| El dominio público devuelve error de Cloudflare (502/1033) | El origen del tunnel no alcanza el admin: `sudo journalctl -u cloudflared -n 50 --no-pager \| grep -i "unable to reach"` | El origen debe ser **`http://127.0.0.1:8080`** en el dashboard. `https://localhost:80` falla dos veces: nada escucha en el puerto 80 y el admin sirve HTTP plano, sin TLS. Ver 4.1. |
+| Un path público responde 200 sin pedir login | El bypass de Cloudflare Access es por prefijo y sin distinguir mayúsculas; nginx sí distingue | Verificá con `curl -s -o /dev/null -w '%{http_code}' https://<dominio>/WEBHOOKS/WHATSAPP`: debe dar 404. La guarda vive en `apps/admin/nginx.conf`. Ver 4.1. |
+
+### 4.1 Exposición pública: tunnel y Access
+
+Sólo hay una superficie pública y es el hostname del tunnel. Los hechos del despliegue actual:
+
+| Elemento | Valor |
+| --- | --- |
+| Origen del tunnel | `http://127.0.0.1:8080` (el admin publicado por `infra/compose/prod.yml`) |
+| Protección | Cloudflare Access sobre el hostname completo |
+| Único bypass admitido | path exacto `/webhooks/whatsapp` (webhook de Meta) |
+| Otro listener | ninguno: no hay nada en los puertos 80 ni 443 del host |
+
+El admin (`apps/admin/nginx.conf`) es el único origen y enruta todo: `/` sirve la SPA, y `/api/`, `/admin/`, `/health/`, `/webhooks/`, `/metrics` y `/ws/` van a `api:3000` por la red de compose. Por eso **Access protege el hostname, no los paths**: cualquier regla de ingress mal ordenada o cualquier hostname que apunte al mismo origen hereda toda la superficie.
+
+**Trampa de orden en el ingress.** cloudflared evalúa las reglas de arriba hacia abajo y gana la primera coincidencia. Una regla con `path` colocada *después* de la regla del hostname completo nunca se aplica. Si el webhook debe ir directo a la API (`http://<TAILSCALE_IP>:3000`), la regla con `path` va primero; si no, borrala: el webhook ya funciona por nginx y la regla muerta sólo confunde.
+
+**Trampa de mayúsculas en el bypass.** Cloudflare compara el path del bypass sin distinguir mayúsculas; nginx distingue. Sin guarda, `/WEBHOOKS/WHATSAPP` no coincide con `location /webhooks/` y cae al fallback de la SPA: 200 con `index.html`, sin login. `apps/admin/nginx.conf` resuelve eso con coincidencia exacta para el webhook y un `return 404` por regex para todo lo que se le parezca.
+
+Verificación completa:
+
+```bash
+H=https://<dominio>
+# todo esto debe dar 302 hacia el login de Access
+for p in / /admin/ /admin/ops/status /metrics /api/branches; do
+  printf '%-24s ' "$p"; curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "$H$p" | cut -c1-60
+done
+# el webhook debe llegar a la aplicación, no a Access
+curl -s -m 10 -X POST -H 'Content-Type: application/json' -d '{}' \
+  "$H/webhooks/whatsapp" -w ' <- %{http_code}\n'   # espera 403 {"error":"Invalid signature"}
+# y ninguna variante debe responder 200
+for p in /WEBHOOKS/WHATSAPP /webhooks/whatsapp/extra /webhooks/WhatsApp; do
+  printf '%-28s ' "$p"; curl -s --path-as-is -o /dev/null -m 10 -w '%{http_code}\n' "$H$p"
+done
+```
+
+Antes de cambiar el origen o el bypass, recordá que `/admin/ops/status` responde sin sesión: la única autenticación de esa superficie es Access. Si algún día se retira Access, hay que agregar sesión en la API.
 
 ## 5. Redeploy y actualización del VPS actual
 
@@ -517,14 +556,26 @@ rsync -az --delete --exclude=.git --exclude=node_modules --exclude=.env --exclud
 ssh owl@<TAILSCALE_HOST> 'sudo rsync -az --delete --exclude=.env --exclude=stage.tailscale.yml --exclude=.deployed-revision --exclude=node_modules /tmp/la-verdu-release/ /opt/la-verdu/'
 ```
 `--delete` es destructivo: no agregues rutas ni quites excludes sin revisión humana.
-3. **Build y recreate en el host:**
+3. **Build y recreate en el host.** Usá siempre este conjunto exacto y el nombre de proyecto explícito:
 ```bash
-cd /opt/la-verdu
-docker compose -p la-verdu-stage -f infra/compose/prod.yml -f stage.tailscale.yml up -d --build
+BASE="--project-directory /opt/la-verdu/infra/compose --env-file /opt/la-verdu/.env \
+ -f /opt/la-verdu/infra/compose/prod.yml \
+ -f /opt/la-verdu/infra/compose/prod.tailscale.yml \
+ -f /opt/la-verdu/stage.tailscale.yml"
+
+sudo docker compose -p la-verdu-stage $BASE build admin
+sudo docker compose -p la-verdu-stage $BASE up -d --no-deps admin
 ```
-Esto usa los Dockerfiles de `infra/compose/prod.yml`; conservá exactamente el proyecto y ambos archivos para no crear otro stack ni perder el bind Tailscale.
-4. **Migrá solo después de backup:** `docker compose -p la-verdu-stage -f infra/compose/prod.yml -f stage.tailscale.yml exec -T api node apps/api/dist/src/db/migrate.js`. No seedees ni corras `load-test.ts`.
-5. **Verificá:** `docker compose -p la-verdu-stage -f infra/compose/prod.yml -f stage.tailscale.yml ps`, `curl -fsS http://<TAILSCALE_IP>:3000/health/ready` y admin/dominio. Esperado: api/admin/db Up, DB healthy y JSON ready. Recién entonces registrá el release desde el checkout local: `printf '%s\n' "$REVISION" | ssh owl@<TAILSCALE_HOST> 'sudo tee /opt/la-verdu/.deployed-revision >/dev/null'`.
+
+Dos trampas que ya costaron un incidente:
+
+- **`prod.yml` declara `name: la-verdu-prod`.** Sin `-p la-verdu-stage`, compose crea un stack paralelo: levanta su propia red, crea un volumen `la-verdu-prod_db-data` vacío y el admin choca con `Bind for 127.0.0.1:8080 failed: port is already allocated`. El stack real nunca se toca, pero queda basura para limpiar con `docker compose -p la-verdu-prod <mismos -f> down --remove-orphans` y borrando el volumen sobrante por nombre exacto.
+- **Omitir `prod.tailscale.yml`** pierde el bind del puerto 3000 a la IP de Tailscale al recrear la API. Incluí siempre los tres archivos.
+
+Para un cambio que sólo afecta una imagen (por ejemplo `nginx.conf` del admin), construí y recreá **sólo ese servicio** con `--no-deps`: api y db siguen con su uptime y el admin queda arriba en segundos.
+
+4. **Migrá solo después de backup:** `sudo docker compose -p la-verdu-stage $BASE exec -T api node apps/api/dist/src/db/migrate.js`. No seedees ni corras `load-test.ts`.
+5. **Verificá:** `sudo docker compose -p la-verdu-stage $BASE ps`, `curl -fsS http://<TAILSCALE_IP>:3000/health/ready` y el admin/dominio. Esperado: api/admin/db Up, DB healthy y JSON ready. Si el cambio fue de `apps/admin/nginx.conf`, verificá también `sudo docker exec la-verdu-stage-admin-1 grep -c "location = /webhooks/whatsapp" /etc/nginx/conf.d/default.conf`. Recién entonces registrá el release desde el checkout local: `printf '%s\n' "$REVISION" | ssh owl@<TAILSCALE_HOST> 'sudo tee /opt/la-verdu/.deployed-revision >/dev/null'`.
 6. **Rollback:** si falla antes de migrar, recopiá el release anterior completo con los mismos excludes y repetí up `--build`. Si ya migró, el código anterior puede ser incompatible: restauración de DB solo con decisión humana y backup comprobado. No uses el rollback git de guías genéricas.
 
 ## 6. Reglas de seguridad para agentes

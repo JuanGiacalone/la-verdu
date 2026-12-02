@@ -243,6 +243,7 @@ Estado verificado del VPS de staging al momento de escribir esta guía:
 | Componente | Valor aplicado |
 | --- | --- |
 | Docker | `log-opts` 10 MB x 3, `live-restore` activo, GC de build con piso de 500 MB |
+| DNS de contenedores | `1.1.1.1`, `8.8.8.8` en el daemon. Los contenedores no alcanzan el MagicDNS de Tailscale (`100.100.100.100`), que sólo existe en `tailscale0` del host |
 | BuildKit | `max-parallelism = 1` (`/etc/docker/buildkitd.toml`) más `docker-buildx` instalado |
 | Journal | `SystemMaxUse=200M`, `SystemMaxFileSize=50M` |
 | Swap | 1,5 GB de swapfile (builds de `npm ci` + `tsc` en 1 vCPU / 1 GB) |
