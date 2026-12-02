@@ -687,11 +687,12 @@ Hechos del host: `/opt/la-verdu` **no es git**, el release copia archivos y regi
 1. **Prepará:** backup cifrado verificado, revisión anterior/anotada, espacio (`df -h /`, `sudo docker system df`) y health previo. Conseguí aprobación para build/restart/migraciones.
 2. **Copiá desde un checkout local**, preservando secretos y overlay. Desde la raíz del repo y con `REVISION=$(git rev-parse HEAD)`:
 ```bash
-ssh owl@<TAILSCALE_HOST> 'mkdir -p /tmp/la-verdu-release'
-rsync -az --delete --exclude=.git --exclude=node_modules --exclude=.env --exclude=stage.tailscale.yml --exclude=.deployed-revision ./ owl@<TAILSCALE_HOST>:/tmp/la-verdu-release/
-ssh owl@<TAILSCALE_HOST> 'sudo rsync -az --delete --exclude=.env --exclude=stage.tailscale.yml --exclude=.deployed-revision --exclude=node_modules /tmp/la-verdu-release/ /opt/la-verdu/'
+tar -czf - --exclude=.git --exclude=node_modules --exclude=.env \
+  --exclude=stage.tailscale.yml --exclude=.deployed-revision --exclude=.dev . \
+  | ssh owl@<TAILSCALE_HOST> 'rm -rf /tmp/la-verdu-release && mkdir -p /tmp/la-verdu-release && tar -xzf - -C /tmp/la-verdu-release'
+ssh owl@<TAILSCALE_HOST> 'sudo tar -czf /tmp/la-verdu-release.tgz -C /tmp/la-verdu-release . && sudo tar -xzf /tmp/la-verdu-release.tgz -C /opt/la-verdu'
 ```
-`--delete` es destructivo: no agregues rutas ni quites excludes sin revisión humana.
+**El host no tiene `rsync` instalado** (verificado en el release del 2026-12-02: `/usr/bin/rsync` no existe y agregarlo pide apt, que es decisión humana). De ahí el `tar` por ssh. La consecuencia que importa: **`tar` no borra**, así que un archivo eliminado en el repo sobrevive en `/opt/la-verdu`; antes de extraer verificá que el rango no tenga borrados (`git diff --name-status <revisión_actual>..HEAD | grep '^D'`) y, si los tiene, borrá esas rutas exactas a mano en el host. La extracción tampoco toca lo que es sólo del host (`.env`, `stage.tailscale.yml`, `.deployed-revision`, `.atl`), que es justamente lo que hay que preservar.
 3. **Build y recreate en el host.** Usá siempre este conjunto exacto, el nombre de proyecto explícito y la IP de Tailscale en la misma línea que `sudo`:
 ```bash
 BASE="--project-directory /opt/la-verdu/infra/compose --env-file /opt/la-verdu/.env \
