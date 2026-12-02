@@ -92,13 +92,15 @@ func main() {
 	log.Printf("loaded %d printed job IDs", len(printed))
 
 	// Connect to backend.
+	// The URL carries the branch token, so only the redacted form is ever logged.
 	wsURL := cfg.BackendURL + "/ws/print?branch=" + cfg.BranchID + "&token=" + cfg.BranchToken
-	log.Printf("connecting to %s", wsURL)
+	log.Printf("connecting to %s", redactURL(wsURL))
 
 	for {
 		err := connectAndRun(cfg, wsURL, printed)
 		if err != nil {
-			log.Printf("connection lost: %v, reconnecting in 5s", err)
+			// Dial errors can embed the URL, which carries the token.
+			log.Printf("connection lost: %s, reconnecting in 5s", redactSecret(err.Error(), cfg.BranchToken))
 		}
 		time.Sleep(5 * time.Second)
 	}
