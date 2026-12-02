@@ -18,7 +18,11 @@
 # Tests unitarios y de contrato (sin base de datos)
 npm test
 
-# Tests de integración (requiere PostgreSQL)
+# Parser de IA y polling de Conversaciones (desde la raíz)
+npx vitest run apps/api/test/orders/parser.test.ts
+npx vitest run apps/admin/src/pages/conversationPolling.test.ts
+
+# Tests de integración (requiere PostgreSQL descartable)
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/laverdu_test npm run test:integration -w @la-verdu/api
 
 # Tests del render (golden files)
@@ -66,8 +70,20 @@ make test-integration # Schema + seed + CSV import + migrations
 ### CSV import (parser)
 
 - Archivo: `apps/api/test/products/csv-import.test.ts`
-- Prueba: parsing de CSV, extracción de productos, validación de tipos de venta.
-- Ejecutar: `npx vitest run test/products/csv-import.test.ts`
+- Prueba: CSV simple y con campos entrecomillados; `products-laverdu.csv` real (207 filas UTF-8 sin encabezado, 43 columnas); compatibilidad con encabezado/Latin-1; `Precio Lista 1` incluido cero; PLU y normalización de `Peso`/`Unidad`; errores de fila.
+- Ejecutar desde la raíz: `npx vitest run apps/api/test/products/csv-import.test.ts`
+
+### Parser de IA y guía configurable
+
+- Archivo: `apps/api/test/orders/parser.test.ts`
+- Prueba: inclusión acotada de `agentNotes`, conservación del catálogo y del mensaje actual, salida estructurada segura y diagnóstico de error sin prompt, credenciales ni datos crudos del proveedor.
+- Ejecutar desde la raíz: `npx vitest run apps/api/test/orders/parser.test.ts`
+
+### Polling de Conversaciones
+
+- Archivo: `apps/admin/src/pages/conversationPolling.test.ts`
+- Prueba: actualización inmediata y cada 10 segundos, y limpieza del timer. Se ejecuta aparte porque el workspace admin no define un script `test`.
+- Ejecutar desde la raíz: `npx vitest run apps/admin/src/pages/conversationPolling.test.ts`
 
 ## Tests de integración
 
@@ -124,13 +140,31 @@ Requieren `TEST_DATABASE_URL` apuntando a una base de datos PostgreSQL que termi
 ### CSV import (endpoint)
 
 - Archivo: `test/integration/csv-import.test.ts`
-- Prueba: importación end-to-end, duplicados, errores de fila, body vacío.
-- Ejecutar: `TEST_DATABASE_URL=... npx vitest run test/integration/csv-import.test.ts`
+- Prueba: importación end-to-end e idempotente, unión por nombre normalizado o PLU, precios cero y preservación de precio sin columna, conflictos nombre/PLU sin mutaciones, errores visibles y body vacío.
+- Ejecutar desde `apps/api`: `TEST_DATABASE_URL=... npx vitest run test/integration/csv-import.test.ts`
+
+### Conversaciones, WhatsApp y diagnóstico
+
+- Archivos: `test/integration/conversations.test.ts`, `test/integration/whatsapp-outbound.test.ts` y `test/integration/diagnostics.test.ts`.
+- Prueba: respuestas manuales con envío real simulado, ID del proveedor y fallo visible sin falso envío guardado; persistencia de respuestas IA; timestamp inbound; filtros de auditoría/diagnóstico y fallback seguro. WhatsApp está mockeado: no se llama al proveedor real.
+- Ejecutar desde `apps/api`: `TEST_DATABASE_URL=... npx vitest run test/integration/conversations.test.ts test/integration/whatsapp-outbound.test.ts test/integration/diagnostics.test.ts`
+
+### Onboarding, retiro e inicio de jornada
+
+- Archivos: `test/integration/customer-onboarding.test.ts`, `test/integration/customer-pickup-time.test.ts` y `test/integration/start-of-day.test.ts`.
+- Prueba: nombre y preferencias guardados, respuesta final exacta sin `undefined`, `fullName` de sucursal (con código anterior aún aceptado), continuación del borrador con hora de retiro, fallback y diagnóstico ante error del parser, y disponibilidad de inicio de jornada. El LLM está mockeado.
+- Ejecutar desde `apps/api`: `TEST_DATABASE_URL=... npx vitest run test/integration/customer-onboarding.test.ts test/integration/customer-pickup-time.test.ts test/integration/start-of-day.test.ts`
+
+### PLU en la impresión del pedido
+
+- Archivo: `test/integration/printing-plu.test.ts`
+- Prueba: PLU persistido en `PrintJobData` y línea exacta en preview y bytes ESC/POS.
+- Ejecutar desde `apps/api`: `TEST_DATABASE_URL=... npx vitest run test/integration/printing-plu.test.ts`
 
 ## Tests de render (golden files)
 
 - Ubicación: `packages/print-render/test/render.test.ts`
-- Prueba: formato de hoja impresa, cantidades, etiquetas, tildes, corte.
+- Prueba: formato de hoja impresa, cantidades, etiquetas, tildes, corte y PLU exacto en preview/ESC-POS.
 - Ejecutar: `cd packages/print-render && npx vitest run`
 
 ### Golden file de render (snapshot)

@@ -69,6 +69,25 @@ BUSINESS_NAME="Mi Verdulería" BUSINESS_OWNER_NAME="Juan Pérez" make dev-seed
 
 Después, ajustá sucursales, personal, productos y horarios desde el admin (`/admin`). El asistente usa el nombre del negocio desde la tabla `business` (campo `name`) en sus mensajes.
 
+## Operación del catálogo, pedidos y conversaciones
+
+### Catálogo e impresión
+
+- **Admin → Catálogo** importa `products-laverdu.csv`: 207 productos en UTF-8, sin encabezado y con 43 columnas. También acepta los exports anteriores con encabezado y Latin-1. Conserva `Precio Lista 1` (incluido el precio cero), normaliza `Peso`/`Unidad` y une reimportaciones por nombre normalizado o PLU, sin duplicar por diferencias de mayúsculas o tildes.
+- Los errores de fila y los conflictos se muestran en el admin. Si el nombre y el PLU identifican productos existentes diferentes, la fila se rechaza sin modificar ninguno.
+- El PLU importado acompaña al producto hasta el pedido y aparece tanto en la vista previa imprimible como en la salida ESC/POS.
+
+### Conversaciones y diagnóstico
+
+- **Conversaciones** vuelve a cargar la lista y la conversación abierta cada 10 segundos, conservando la selección y el texto de respuesta aún no enviado. Los mensajes normales de la IA quedan guardados y visibles; una respuesta manual se envía por WhatsApp y recién después se guarda con el ID del proveedor. Si el envío falla, el admin muestra el error y no registra un envío exitoso.
+- La actividad inbound actualiza la fecha usada por la lista. **Diagnóstico y auditoría** permite filtrar por entidad/acción y revisar eventos estructurados de IA y de la aplicación. Las salidas del parser y los errores se registran de forma acotada y redactada, sin prompts crudos ni credenciales; ante un fallo de procesamiento, el cliente recibe una respuesta de contingencia en lugar de silencio.
+- Si un pedido de retiro ya estaba esperando la hora, esa respuesta continúa el mismo borrador y pide confirmación, sin interpretarla como un pedido nuevo.
+
+### Alta de clientes y guía de la IA
+
+- El alta conserva el nombre entre pasos, lo guarda en el cliente y muestra el `fullName` descriptivo de la sucursal (no el código `shortName`) en onboarding, derivación e inicio de jornada. La respuesta final usa el nombre cargado, nunca `undefined`.
+- El campo editable **`agentNotes`** de **Configuración** se incorpora como guía acotada al prompt, sin reemplazar el catálogo ni el mensaje actual. Cuando se provean chats reales, se podrán revisar ejemplos y destilar manualmente reglas o respuestas preferidas en ese campo. **No hay aprendizaje automático ni fine-tuning**, y todavía no se suministraron esos chats.
+
 ## Estructura
 
 ```
