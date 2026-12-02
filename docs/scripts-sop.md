@@ -556,23 +556,27 @@ rsync -az --delete --exclude=.git --exclude=node_modules --exclude=.env --exclud
 ssh owl@<TAILSCALE_HOST> 'sudo rsync -az --delete --exclude=.env --exclude=stage.tailscale.yml --exclude=.deployed-revision --exclude=node_modules /tmp/la-verdu-release/ /opt/la-verdu/'
 ```
 `--delete` es destructivo: no agregues rutas ni quites excludes sin revisión humana.
-3. **Build y recreate en el host.** Usá siempre este conjunto exacto y el nombre de proyecto explícito:
+3. **Build y recreate en el host.** Usá siempre este conjunto exacto, el nombre de proyecto explícito y la IP de Tailscale exportada:
 ```bash
+export TAILSCALE_BIND_IP=<IP_DE_TAILSCALE_DEL_VPS>   # p. ej. 100.x.x.x
 BASE="--project-directory /opt/la-verdu/infra/compose --env-file /opt/la-verdu/.env \
  -f /opt/la-verdu/infra/compose/prod.yml \
  -f /opt/la-verdu/infra/compose/prod.tailscale.yml \
  -f /opt/la-verdu/stage.tailscale.yml"
 
-sudo docker compose -p la-verdu-stage $BASE build admin
-sudo docker compose -p la-verdu-stage $BASE up -d --no-deps admin
+sudo -E docker compose -p la-verdu-stage $BASE build admin
+sudo -E docker compose -p la-verdu-stage $BASE up -d --no-deps admin
 ```
 
-Dos trampas que ya costaron un incidente:
+Tres trampas que ya costaron un incidente cada una:
 
 - **`prod.yml` declara `name: la-verdu-prod`.** Sin `-p la-verdu-stage`, compose crea un stack paralelo: levanta su propia red, crea un volumen `la-verdu-prod_db-data` vacío y el admin choca con `Bind for 127.0.0.1:8080 failed: port is already allocated`. El stack real nunca se toca, pero queda basura para limpiar con `docker compose -p la-verdu-prod <mismos -f> down --remove-orphans` y borrando el volumen sobrante por nombre exacto.
+- **`TAILSCALE_BIND_IP` no está en `.env`.** `prod.tailscale.yml` mapea `"${TAILSCALE_BIND_IP:-127.0.0.1}:3000:3000"`: si no la exportás, la API queda publicada en `127.0.0.1:3000` en vez de la IP de Tailscale. La aplicación sigue respondiendo por el túnel (nginx va por la red de compose), así que el error pasa desapercibido, pero se rompen el print-agent y cualquier regla de ingress que apunte directo a `http://<IP_TAILSCALE>:3000`. Verificá con `docker port la-verdu-stage-api-1` que diga la IP de Tailscale. Con `sudo`, usá `sudo -E` para que la variable llegue a compose.
 - **Omitir `prod.tailscale.yml`** pierde el bind del puerto 3000 a la IP de Tailscale al recrear la API. Incluí siempre los tres archivos.
 
 Para un cambio que sólo afecta una imagen (por ejemplo `nginx.conf` del admin), construí y recreá **sólo ese servicio** con `--no-deps`: api y db siguen con su uptime y el admin queda arriba en segundos.
+
+Al verificar desde el host, tené en cuenta que `curl` sale con código 7 mientras el contenedor recién recreado todavía no escucha: en un script con `set -e` eso corta el bucle de espera antes de tiempo. Usá `code=$(curl ... || echo 000)` dentro del bucle.
 
 4. **Migrá solo después de backup:** `sudo docker compose -p la-verdu-stage $BASE exec -T api node apps/api/dist/src/db/migrate.js`. No seedees ni corras `load-test.ts`.
 5. **Verificá:** `sudo docker compose -p la-verdu-stage $BASE ps`, `curl -fsS http://<TAILSCALE_IP>:3000/health/ready` y el admin/dominio. Esperado: api/admin/db Up, DB healthy y JSON ready. Si el cambio fue de `apps/admin/nginx.conf`, verificá también `sudo docker exec la-verdu-stage-admin-1 grep -c "location = /webhooks/whatsapp" /etc/nginx/conf.d/default.conf`. Recién entonces registrá el release desde el checkout local: `printf '%s\n' "$REVISION" | ssh owl@<TAILSCALE_HOST> 'sudo tee /opt/la-verdu/.deployed-revision >/dev/null'`.
