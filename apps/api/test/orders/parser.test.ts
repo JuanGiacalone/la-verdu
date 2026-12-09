@@ -242,4 +242,35 @@ describe("parseCustomerOrder", () => {
       },
     });
   });
+
+  it("records a text request transport failure with its cause", async () => {
+    const { database, diagnosticValues } = createParserDatabase([], null);
+    const cause = Object.assign(new TypeError("fetch failed"), { code: "EAI_AGAIN" });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(cause));
+
+    await expect(
+      parseCustomerOrder(
+        "http://llm.test",
+        "secret-key",
+        "model-test",
+        "mensaje privado",
+        database,
+      ),
+    ).rejects.toMatchObject({ message: "LLM request failed", cause });
+
+    expect(diagnosticValues).toHaveBeenCalledWith({
+      actor: "application:ai",
+      action: "AI_PARSE_ERROR",
+      entity: "order_parser",
+      entityId: undefined,
+      afterJson: {
+        model: "model-test",
+        stage: "request",
+        status: undefined,
+        errorName: "Error",
+        errorCauseName: "TypeError",
+        errorCauseCode: "EAI_AGAIN",
+      },
+    });
+  });
 });

@@ -5,6 +5,20 @@ import { recordDiagnostic } from "../diagnostics.js";
 import { GeminiCallError, geminiGenerate } from "../llm/gemini.js";
 
 const AGENT_NOTES_LIMIT = 4000;
+const SAFE_ERROR_CAUSE_CODES = new Set([
+  "EAI_AGAIN",
+  "EADDRNOTAVAIL",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "EPIPE",
+  "ETIMEDOUT",
+  "CERT_HAS_EXPIRED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
 
 type ParserStage = "catalog" | "request" | "response" | "parse";
 
@@ -85,21 +99,26 @@ Reglas:
         { text: message || "El audio contiene el pedido del cliente." },
       ]);
     } else {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: message },
-          ],
-          temperature: 0,
-        }),
-      });
+      let response: Awaited<ReturnType<typeof fetch>>;
+      try {
+        response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: message },
+            ],
+            temperature: 0,
+          }),
+        });
+      } catch (cause) {
+        throw new Error("LLM request failed", { cause });
+      }
 
       stage = "response";
       responseStatus = response.status;
@@ -185,9 +204,18 @@ Reglas:
       status: responseStatus,
       errorName: error instanceof Error ? error.name : "UnknownError",
     };
-    const cause = error instanceof GeminiCallError ? error.cause : undefined;
+    const cause = error instanceof Error ? error.cause : undefined;
     if (cause instanceof Error) {
       details.errorCauseName = cause.name;
+    }
+    if (
+      cause &&
+      typeof cause === "object" &&
+      "code" in cause &&
+      typeof cause.code === "string" &&
+      SAFE_ERROR_CAUSE_CODES.has(cause.code)
+    ) {
+      details.errorCauseCode = cause.code;
     }
     await recordParserDiagnostic(db, "AI_PARSE_ERROR", details);
     throw error;
