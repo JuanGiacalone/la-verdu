@@ -24,6 +24,18 @@
       "sentAt": "2026-12-09T01:23:55.761Z",
       "resolvedAt": "2026-12-09T01:32:21.729Z",
       "resolution": "Removed the subtitle for a full-height WhatsApp-like workspace and renamed Último inbound to Último mensaje."
+    },
+    {
+      "id": "h6msdr50",
+      "file": "03-thread-context.html",
+      "selector": "#main > div:nth-of-type(1) > h1",
+      "excerpt": "Conversaciones",
+      "comment": "we could unify the conversaciones and sucursal centro label to use more screens for the chats, also we can use a tab view for the conversations of the differents sucursales,",
+      "createdAt": "2026-12-09T01:35:05.016Z",
+      "status": "resolved",
+      "sentAt": "2026-12-09T01:35:05.066Z",
+      "resolvedAt": "2026-12-09T01:36:10.567Z",
+      "resolution": "Unified the header into a compact title plus branch tabs and gave the chat workspace the reclaimed vertical space."
     }
   ]
 }

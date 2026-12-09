@@ -7,7 +7,16 @@ main:has(.conversations-page) {
 
 main:has(.conversations-page) > div:first-child {
   flex: none;
-  padding-block: 14px;
+  padding-block: 8px;
+}
+
+:where(main:has(.conversations-page) > div:first-child) > :where(div:first-child, p) {
+  display: none;
+}
+
+main:has(.conversations-page) > div:first-child h1 {
+  margin: 0;
+  font-size: var(--font-size-lg, 18px);
 }
 
 main:has(.conversations-page) > div:last-child {
@@ -40,6 +49,52 @@ main:has(.conversations-page) > div:last-child {
   color: var(--color-text-primary, #0f172a);
   background: var(--color-background-body, #f1f1f1);
   font-family: var(--font-family-body, Figtree, sans-serif);
+}
+
+.conversation-branch-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 2px;
+}
+
+.conversation-branch-label {
+  color: var(--color-text-secondary, #475569);
+  font-size: var(--font-size-xs, 12px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.conversation-branch-tabs {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.conversation-branch-tab {
+  padding: 6px 11px;
+  color: var(--color-text-secondary, #475569);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full, 9999px);
+  font-size: var(--font-size-xs, 12px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.conversation-branch-tab:hover {
+  color: var(--conversation-brand-700);
+  background: var(--conversation-brand-50);
+}
+
+.conversation-branch-tab[aria-selected="true"] {
+  color: var(--color-on-accent, #fff);
+  background: var(--color-accent, #1b1b1b);
+  border-color: var(--color-accent, #1b1b1b);
 }
 
 .conversations-workspace {

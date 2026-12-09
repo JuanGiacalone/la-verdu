@@ -25,10 +25,13 @@
   .nav a.active{background:rgba(255,255,255,.10);color:#fff;font-weight:600;border-left-color:var(--brand-500)}
   .nav .foot{padding:14px 18px;border-top:1px solid rgba(255,255,255,.16);font-size:12px;color:#ecfdf5}
   .main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
-  .band{background:linear-gradient(90deg,var(--brand-50),var(--carrot-50));border-bottom:1px solid var(--slate-300);padding:18px 28px;flex:none}
-  .crumb{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--brand-700)}
-  .band h1{font-size:24px;margin:2px 0 0}.band p{margin:2px 0 0;color:var(--slate-600);font-size:13px}
-  .workspace{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr) 280px;gap:12px;padding:14px 20px 20px}
+  .band{background:linear-gradient(90deg,var(--brand-50),var(--carrot-50));border-bottom:1px solid var(--slate-300);padding:10px 20px;min-height:52px;flex:none;display:flex;align-items:center;gap:16px}
+  .band h1{font-size:16px;margin:0;white-space:nowrap}
+  .branch-tabs{display:flex;gap:4px;min-width:0;flex:1;overflow-x:auto}
+  .branch-tab{border:1px solid transparent;background:transparent;color:var(--text-2);border-radius:var(--r-full);padding:6px 12px;font-size:12px;font-weight:600;white-space:nowrap}
+  .branch-tab:hover{background:var(--brand-50);color:var(--brand-700)}
+  .branch-tab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+  .workspace{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr) 280px;gap:12px;padding:10px 20px 16px}
   .panel{background:var(--card);border:1px solid var(--slate-300);border-radius:var(--r-card);box-shadow:0 1px 2px rgba(15,23,42,.06);min-height:0;display:flex;flex-direction:column;overflow:hidden}
   .panel-head{padding:12px 14px;border-bottom:1px solid var(--slate-200);display:flex;align-items:center;justify-content:space-between;gap:8px}
   .panel-head h2{font-size:14px;margin:0}.panel-head button{border:1px solid var(--slate-300);background:var(--card);border-radius:var(--r-elem);padding:6px 9px;font-size:12px}
@@ -74,12 +77,19 @@
     <div class="foot">dueño · owner</div>
   </aside>
   <main class="main" id="main">
-    <div class="band"><div class="crumb">Sucursal Centro</div><h1>Conversaciones</h1></div>
+    <header class="band">
+      <h1>Conversaciones</h1>
+      <div class="branch-tabs" role="tablist" aria-label="Sucursal">
+        <button class="branch-tab" type="button" role="tab" data-branch="centro" aria-selected="true" aria-controls="list">Sucursal Centro</button>
+        <button class="branch-tab" type="button" role="tab" data-branch="norte" aria-selected="false" aria-controls="list" tabindex="-1">Sucursal Norte</button>
+        <button class="branch-tab" type="button" role="tab" data-branch="deposito" aria-selected="false" aria-controls="list" tabindex="-1">Depósito</button>
+      </div>
+    </header>
     <div class="workspace">
       <section class="panel" aria-label="Conversaciones">
         <div class="panel-head"><h2>Bandeja</h2><span id="count" class="sr-only"></span></div>
         <div class="search"><label for="q">Buscar por teléfono o nombre</label><input id="q" type="search" placeholder="Buscar por teléfono o nombre" /></div>
-        <div class="list" id="list"></div>
+        <div class="list" id="list" role="tabpanel" aria-label="Conversaciones de la sucursal seleccionada"></div>
       </section>
       <section class="panel" aria-label="Conversación abierta"><div id="thread" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></section>
       <aside class="panel context" id="context" aria-label="Contexto de la conversación"></aside>
@@ -88,15 +98,19 @@
 </div>
 <script>
   const conversations=[
-    {id:'c1',name:'María Fernández',phone:'+5491162041188',state:'ESCALATED',type:'CUSTOMER',time:'09:42',orders:[{name:'Pedido #1842',detail:'2 kg tomate perita · 1 kg banana',status:'Confirmado'}],note:'Prefiere retiro por la mañana.',messages:[{dir:'IN',text:'Hola, ¿tenés tomate perita?',time:'09:38'},{dir:'OUT',text:'¡Hola María! Sí, hoy llegó tomate perita.',time:'09:40'},{dir:'IN',text:'¿Me traés dos kilos de tomate?',time:'09:42'}]},
-    {id:'c2',name:'Carlos Ruiz',phone:'+5491127559034',state:'BOT',type:'CUSTOMER',time:'09:31',orders:[{name:'Pedido #1839',detail:'1 kg banana · 2 lechugas',status:'Listo para retiro'}],note:'Solicita factura a nombre de la empresa.',messages:[{dir:'IN',text:'Quiero 1 kg de banana y 2 lechugas',time:'09:28'},{dir:'OUT',text:'Anotado. ¿Retiro o envío?',time:'09:29'},{dir:'IN',text:'Confirmo el pedido, gracias',time:'09:31'}]},
-    {id:'c3',name:'Ana · Personal',phone:'+5491550447821',state:'HUMAN',type:'STAFF',time:'09:12',orders:[],note:'Cambios de disponibilidad del turno mañana.',messages:[{dir:'IN',text:'Hoy no hay banana',time:'09:10'},{dir:'OUT',text:'Listo, actualicé disponibilidad.',time:'09:12'}]},
-    {id:'c4',name:'Lucía Gómez',phone:'+5491136904472',state:'BOT',type:'CUSTOMER',time:'Ayer',orders:[],note:'Cliente ocasional, consulta horarios.',messages:[{dir:'IN',text:'¿Cuál es el horario de retiro?',time:'18:04'},{dir:'OUT',text:'Retiramos de 9 a 18, de lunes a sábado.',time:'18:05'}]}
+    {id:'c1',branch:'centro',name:'María Fernández',phone:'+5491162041188',state:'ESCALATED',type:'CUSTOMER',time:'09:42',orders:[{name:'Pedido #1842',detail:'2 kg tomate perita · 1 kg banana',status:'Confirmado'}],note:'Prefiere retiro por la mañana.',messages:[{dir:'IN',text:'Hola, ¿tenés tomate perita?',time:'09:38'},{dir:'OUT',text:'¡Hola María! Sí, hoy llegó tomate perita.',time:'09:40'},{dir:'IN',text:'¿Me traés dos kilos de tomate?',time:'09:42'}]},
+    {id:'c2',branch:'centro',name:'Carlos Ruiz',phone:'+5491127559034',state:'BOT',type:'CUSTOMER',time:'09:31',orders:[{name:'Pedido #1839',detail:'1 kg banana · 2 lechugas',status:'Listo para retiro'}],note:'Solicita factura a nombre de la empresa.',messages:[{dir:'IN',text:'Quiero 1 kg de banana y 2 lechugas',time:'09:28'},{dir:'OUT',text:'Anotado. ¿Retiro o envío?',time:'09:29'},{dir:'IN',text:'Confirmo el pedido, gracias',time:'09:31'}]},
+    {id:'c3',branch:'norte',name:'Ana · Personal',phone:'+5491550447821',state:'HUMAN',type:'STAFF',time:'09:12',orders:[],note:'Cambios de disponibilidad del turno mañana.',messages:[{dir:'IN',text:'Hoy no hay banana',time:'09:10'},{dir:'OUT',text:'Listo, actualicé disponibilidad.',time:'09:12'}]},
+    {id:'c4',branch:'deposito',name:'Lucía Gómez',phone:'+5491136904472',state:'BOT',type:'CUSTOMER',time:'Ayer',orders:[],note:'Cliente ocasional, consulta horarios.',messages:[{dir:'IN',text:'¿Cuál es el horario de retiro?',time:'18:04'},{dir:'OUT',text:'Retiramos de 9 a 18, de lunes a sábado.',time:'18:05'}]},
+    {id:'c5',branch:'norte',name:'Néstor · Personal',phone:'+5491550113387',state:'BOT',type:'STAFF',time:'08:55',orders:[],note:'Revisar precios de la verdura de estación.',messages:[{dir:'IN',text:'La acelga subió a 1800 el kilo',time:'08:53'},{dir:'OUT',text:'Actualizado en el catálogo de Norte.',time:'08:55'}]},
+    {id:'c6',branch:'deposito',name:'Sofía Herrera',phone:'+5491174302215',state:'ESCALATED',type:'CUSTOMER',time:'08:41',orders:[{name:'Pedido #1836',detail:'3 kg naranja · 1 kg papa',status:'Preparando'}],note:'Pide confirmación antes de retirar.',messages:[{dir:'IN',text:'¿Ya está el pedido para retirar?',time:'08:39'},{dir:'OUT',text:'Está en preparación, te aviso cuando esté listo.',time:'08:41'}]}
   ];
   let selectedId='c1';
-  const listEl=document.getElementById('list'),threadEl=document.getElementById('thread'),ctxEl=document.getElementById('context'),q=document.getElementById('q'),count=document.getElementById('count');
+  let activeBranch='centro';
+  const listEl=document.getElementById('list'),threadEl=document.getElementById('thread'),ctxEl=document.getElementById('context'),q=document.getElementById('q'),count=document.getElementById('count'),tabsEl=document.querySelector('.branch-tabs');
   const label=s=>s==='ESCALATED'?'Escalada':s==='HUMAN'?'Humano':'Bot';
-  function renderList(){const term=q.value.trim().toLowerCase();const rows=conversations.filter(c=>!term||c.name.toLowerCase().includes(term)||c.phone.includes(term));count.textContent=`${rows.length} conversaciones`;
+  const branchLabel=b=>b==='centro'?'Sucursal Centro':b==='norte'?'Sucursal Norte':'Depósito';
+  function renderList(){const term=q.value.trim().toLowerCase();const rows=conversations.filter(c=>c.branch===activeBranch&&(!term||c.name.toLowerCase().includes(term)||c.phone.includes(term)));count.textContent=`${rows.length} conversaciones de ${branchLabel(activeBranch)}`;listEl.setAttribute('aria-label',`Conversaciones de ${branchLabel(activeBranch)}`);
     listEl.innerHTML=rows.length?rows.map(c=>`<button type="button" class="convo ${c.id===selectedId?'selected':''}" data-id="${c.id}" aria-current="${c.id===selectedId?'true':'false'}"><span class="avatar" aria-hidden="true">${c.name.slice(0,2).toUpperCase()}</span><span style="min-width:0"><span class="who">${c.name}</span><span class="preview">${c.messages.at(-1).text}</span></span><span class="when">${c.time}</span></button>`).join(''):'<p class="empty">Sin coincidencias. Probá otro nombre o teléfono.</p>';
     listEl.querySelectorAll('.convo').forEach(b=>{b.addEventListener('click',()=>open(b.dataset.id))});}
   function renderThread(){const c=conversations.find(x=>x.id===selectedId);if(!c){threadEl.innerHTML='<div class="empty"><h2>Elegí una conversación</h2><p>El hilo y el contexto se muestran acá.</p></div>';ctxEl.innerHTML='';return}
@@ -111,7 +125,10 @@
       <section><h3>Pedidos recientes</h3>${c.orders.length?c.orders.map(o=>`<div class="order"><strong>${o.name}</strong><small>${o.detail}</small><span class="badge bot">${o.status}</span></div>`).join(''):'<p style="font-size:12px;color:var(--text-2);margin:0">Sin pedidos asociados.</p>'}</section>
       <section><h3>Nota interna</h3><div class="note">${c.note}</div></section>`;}
   function open(id){selectedId=id;renderList();renderThread();renderContext()}
-  q.addEventListener('input',renderList);renderList();renderThread();renderContext();
+  function renderTabs(){document.querySelectorAll('.branch-tab').forEach(tab=>{const active=tab.dataset.branch===activeBranch;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});}
+  tabsEl.addEventListener('click',e=>{const tab=e.target.closest('.branch-tab');if(!tab)return;activeBranch=tab.dataset.branch;selectedId=conversations.find(c=>c.branch===activeBranch)?.id??null;renderTabs();renderList();renderThread();renderContext();});
+  tabsEl.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const tabs=[...document.querySelectorAll('.branch-tab')];const index=tabs.indexOf(document.activeElement);const next=tabs[(index+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];next.focus();next.click();});
+  q.addEventListener('input',renderList);renderTabs();renderList();renderThread();renderContext();
 </script>
 </body>
 </html>

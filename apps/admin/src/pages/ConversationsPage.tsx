@@ -1,8 +1,21 @@
-import type { FormEvent } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api/client.js";
-import { getConversation, listConversations, resolveConversation } from "../api/endpoints.js";
-import type { Conversation } from "../api/types.js";
+import {
+  getConversation,
+  getOrder,
+  listBranches,
+  listConversations,
+  listCustomers,
+  listStaff,
+  resolveConversation,
+} from "../api/endpoints.js";
+import type { Branch, Conversation, Customer, Order, Staff } from "../api/types.js";
+import {
+  filterConversationsByBranch,
+  getConversationOrderId,
+  resolveConversationBranchId,
+} from "./conversationBranches.js";
 import { startConversationPolling } from "./conversationPolling.js";
 import { selectConversation } from "./conversationSelection.js";
 import type { ConversationDetail } from "./conversationView.js";
@@ -40,6 +53,11 @@ export function ConversationsPage() {
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<ConversationDetail | null>(null);
   const [query, setQuery] = useState("");
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchByConversationId, setBranchByConversationId] = useState<
+    ReadonlyMap<string, string | null>
+  >(new Map());
+  const [activeBranch, setActiveBranch] = useState("all");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [openingId, setOpeningId] = useState<string | null>(null);
@@ -48,16 +66,60 @@ export function ConversationsPage() {
   const [reply, setReply] = useState("");
   const requestedIdRef = useRef<string | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const customersRef = useRef<Customer[]>([]);
+  const staffRef = useRef<Staff[]>([]);
+  const orderCacheRef = useRef<Map<string, Order | null>>(new Map());
   const selectedId = selected?.id;
   const selectedMessageCount = selected?.messages.length ?? 0;
 
+  async function buildBranchMap(rows: Conversation[]) {
+    const orderIds = [
+      ...new Set(rows.map(getConversationOrderId).filter((id): id is string => Boolean(id))),
+    ];
+    await Promise.all(
+      orderIds
+        .filter((id) => !orderCacheRef.current.has(id))
+        .map(async (id) => {
+          try {
+            orderCacheRef.current.set(id, await getOrder(id));
+          } catch {
+            orderCacheRef.current.set(id, null);
+          }
+        }),
+    );
+
+    const customers = new Map(
+      customersRef.current.map((customer) => [customer.phoneE164, customer]),
+    );
+    const staffMembers = new Map(staffRef.current.map((member) => [member.phoneE164, member]));
+    return new Map(
+      rows.map((conversation) => {
+        const orderId = getConversationOrderId(conversation);
+        return [
+          conversation.id,
+          resolveConversationBranchId({
+            conversation,
+            order: orderId ? (orderCacheRef.current.get(orderId) ?? null) : null,
+            customer: customers.get(conversation.phoneE164),
+            staff: staffMembers.get(conversation.phoneE164),
+          }),
+        ] as const;
+      }),
+    );
+  }
+
   async function load() {
-    try {
-      setConvs(await listConversations());
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudieron cargar las conversaciones.");
-    }
+    const [rows, branchRows, customerRows, staffRows] = await Promise.all([
+      listConversations(),
+      listBranches(),
+      listCustomers(),
+      listStaff(),
+    ]);
+    customersRef.current = customerRows;
+    staffRef.current = staffRows;
+    setBranches(branchRows.filter((branch) => branch.active));
+    setConvs(rows);
+    setBranchByConversationId(await buildBranchMap(rows));
   }
 
   useEffect(() => {
@@ -65,12 +127,11 @@ export function ConversationsPage() {
 
     async function refresh() {
       try {
-        const [nextConversations, nextSelected] = await Promise.all([
-          listConversations(),
+        const [, nextSelected] = await Promise.all([
+          load(),
           selectedId ? getConversation(selectedId) : Promise.resolve(null),
         ]);
         if (!active) return;
-        setConvs(nextConversations);
         if (nextSelected) setSelected(nextSelected as ConversationDetail);
         setError(null);
       } catch (e) {
@@ -159,7 +220,20 @@ export function ConversationsPage() {
     }
   }
 
-  const filteredConvs = filterConversations(convs, query);
+  const branchTabs = [
+    { id: "all", label: "Todas" },
+    ...branches.map((branch) => ({
+      id: branch.id,
+      label: branch.fullName || branch.shortName,
+    })),
+    { id: "unknown", label: "Sin sucursal" },
+  ];
+  const activeBranchLabel = branchTabs.find((tab) => tab.id === activeBranch)?.label ?? "Todas";
+  const filteredConvs = filterConversationsByBranch(
+    filterConversations(convs, query),
+    activeBranch,
+    branchByConversationId,
+  );
   const activeId = openingId ?? selectedId ?? null;
   const openingAnother = Boolean(openingId && openingId !== selectedId);
   const visibleSelected = openingAnother ? null : selected;
@@ -168,6 +242,32 @@ export function ConversationsPage() {
   const isResolving = Boolean(visibleSelected && resolvingId === visibleSelected.id);
   const isClosed = visibleSelected?.state === "CLOSED";
 
+  function chooseBranch(id: string) {
+    setActiveBranch(id);
+    const next = filterConversationsByBranch(
+      filterConversations(convs, query),
+      id,
+      branchByConversationId,
+    )[0];
+    if (next) {
+      void open(next.id);
+      return;
+    }
+    requestedIdRef.current = null;
+    setOpeningId(null);
+    setSelected(null);
+    setReply("");
+  }
+
+  function handleBranchKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const index = branchTabs.findIndex((tab) => tab.id === activeBranch);
+    const offset = event.key === "ArrowRight" ? 1 : -1;
+    const next = branchTabs[(index + offset + branchTabs.length) % branchTabs.length];
+    if (next) chooseBranch(next.id);
+  }
+
   return (
     <div className="conversations-page">
       {error && (
@@ -175,6 +275,34 @@ export function ConversationsPage() {
           {error}
         </div>
       )}
+
+      <div className="conversation-branch-header">
+        <span className="conversation-branch-label">Sucursal</span>
+        <div
+          className="conversation-branch-tabs"
+          role="tablist"
+          aria-label="Filtrar conversaciones por sucursal"
+          onKeyDown={handleBranchKeys}
+        >
+          {branchTabs.map((tab) => {
+            const active = tab.id === activeBranch;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                className="conversation-branch-tab"
+                aria-selected={active}
+                aria-controls="conversation-list"
+                tabIndex={active ? 0 : -1}
+                onClick={() => chooseBranch(tab.id)}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="conversations-workspace">
         <section className="conversation-panel conversation-rail" aria-label="Conversaciones">
@@ -197,7 +325,12 @@ export function ConversationsPage() {
               autoComplete="off"
             />
           </div>
-          <div className="conversation-list">
+          <div
+            className="conversation-list"
+            id="conversation-list"
+            role="tabpanel"
+            aria-label={`Conversaciones de ${activeBranchLabel}`}
+          >
             {loading && convs.length === 0 ? (
               <p className="conversation-empty">Cargando…</p>
             ) : filteredConvs.length === 0 ? (
