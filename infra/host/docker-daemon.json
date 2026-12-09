@@ -5,7 +5,9 @@
     "max-file": "3"
   },
   "live-restore": true,
-  "dns": ["1.1.1.1", "8.8.8.8"],
+  "dns": ["100.100.100.100"],
+  "ipv6": true,
+  "fixed-cidr-v6": "fd00:dead:beef::/64",
   "builder": {
     "gc": {
       "enabled": true,

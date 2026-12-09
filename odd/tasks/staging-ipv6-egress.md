@@ -1,0 +1,26 @@
+# Staging IPv6 egress fix
+
+Restores outbound HTTPS from the staged API container so Gemini and WhatsApp calls stop failing.
+Runtime evidence: the host has IPv6-only internet; Docker bridge networks had no IPv6 route and container requests failed with `ENETUNREACH`/`EAI_AGAIN`.
+
+## Specs
+
+S1. `{"model": "gemini-3.5-flash-lite","stage": "request","errorName": "TypeError"}`
+S2. `{"stage": "message_processing","callStage": "request","errorName": "WhatsAppCallError","operation": "sendText","messageType": "text","errorCauseName": "TypeError"}`
+S3. "Enable Docker IPv6"
+S4. "After a new test message we have these to errors"
+
+## Tasks
+
+- T1 (S1): Classify text LLM fetch failures instead of leaking raw TypeError — route: inline — commit: pending
+- T2 (S3): Enable Docker IPv6 and MagicDNS in the host daemon config — route: inline — commit: pending
+- T3 (S3): Attach staging compose services to an IPv6-enabled network — route: inline — commit: pending
+- T4 (S2, S3): Apply host config, rebuild and recreate staging services — route: inline — commit: pending
+- T5 (S1, S2, S4): Verify external HTTPS from the API container and replay a test message — route: inline — commit: pending
+- T6 (S3): Document the IPv6 egress setup in the staging runbook — route: inline — commit: pending
+
+## Log
+
+L1: After a new test message we have these to errors: {"model": "gemini-3.5-flash-lite", "stage": "request", "errorName": "TypeError"} and {"stage": "message_processing", "callStage": "request", "errorName": "WhatsAppCallError", "operation": "sendText", "messageType": "text", "errorCauseName": "TypeError"}
+L2: User selected “Enable Docker IPv6” for the outbound-network fix.
+L3: Probe evidence: `docker run --rm --network laverdu-ipv6-probe --dns 100.100.100.100 node:22-alpine node -e "fetch('https://graph.facebook.com/')..."` returned STATUS 400 (TLS reached the host) while the same probe on `la-verdu-stage_default` failed with ENETUNREACH.

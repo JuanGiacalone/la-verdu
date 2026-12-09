@@ -18,6 +18,8 @@ services:
       timeout: 5s
       retries: 20
     restart: unless-stopped
+    networks:
+      - app
 
   api:
     build:
@@ -33,6 +35,8 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    networks:
+      - app
 
   admin:
     build:
@@ -41,6 +45,8 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+    networks:
+      - app
 
   backup:
     build:
@@ -61,6 +67,16 @@ services:
     # Run on demand or schedule via the platform's cron feature.
     restart: "no"
     profiles: ["backup"]
+    networks:
+      - app
+
+networks:
+  app:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+        - subnet: fd00:beef::/64
 
 volumes:
   db-data:
