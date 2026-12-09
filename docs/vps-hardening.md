@@ -257,7 +257,7 @@ Notas operativas del host:
 - `/opt/la-verdu` **no es un clon de git**: el despliegue copia archivos y deja la revisión en `.deployed-revision`.
 - El override de staging (`/opt/la-verdu/stage.tailscale.yml`) vive solo en el VPS, no en el repositorio.
 - Las imágenes se construyen en el propio VPS. Con `max-parallelism = 1` y 1,5 GB de swap el build no debería tumbar el stack, pero compite por CPU con la API.
-- Estado 2026-12-09: los DNS públicos `1.1.1.1`/`8.8.8.8` dejaron de ser alcanzables desde el host, y MagicDNS responde solo AAAA. Los builds necesitan una ventana temporal con DNS `100.100.100.100` y `docker build --network=host`, con restauración de `daemon.json` inmediata; ver `docs/scripts-sop.md` §5.
+- Estado 2026-12-09: los DNS públicos `1.1.1.1`/`8.8.8.8` dejaron de ser alcanzables desde el host. `daemon.json` usa `100.100.100.100`, `ipv6: true` y `fixed-cidr-v6: fd00:dead:beef::/64`; `prod.yml` define la red `app` con `172.20.0.0/16` y `fd00:beef::/64`. BuildKit sigue usando `docker build --network=host` porque el bridge por defecto no se recreó con IPv6; ver `docs/scripts-sop.md` §5.
 
 ## 5. Verificación
 

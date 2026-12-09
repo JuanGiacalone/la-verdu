@@ -733,26 +733,29 @@ Al verificar desde el host, tené en cuenta que `curl` sale con código 7 mientr
 4. **Migrá solo después de backup:** `sudo docker compose -p la-verdu-stage $BASE exec -T api node apps/api/dist/src/db/migrate.js`. No seedees ni corras `load-test.ts`.
 5. **Verificá:** `sudo docker compose -p la-verdu-stage $BASE ps`, `curl -fsS http://<TAILSCALE_IP>:3000/health/ready` y el admin/dominio. Esperado: api/admin/db Up, DB healthy y JSON ready. Para confirmar que `/opt/la-verdu` coincide con el commit, compará hashes: `git show "$REVISION:$path" | sha256sum` en local contra `sha256sum /opt/la-verdu/$path` en el host, para cada archivo clave. Si el cambio fue de `apps/admin/nginx.conf`, verificá también `sudo docker exec la-verdu-stage-admin-1 grep -c "location = /webhooks/whatsapp" /etc/nginx/conf.d/default.conf`. Recién entonces registrá el release desde el checkout local: `printf '%s\n' "$REVISION" | ssh owl@<TAILSCALE_HOST> 'sudo tee /opt/la-verdu/.deployed-revision >/dev/null'`.
 
-### Build bloqueado: DNS público inalcanzable (2026-12-09)
+### Egress saliente del API: DNS e IPv6 (2026-12-09)
 
-Síntoma: `npm error Exit handler never called!` durante `npm ci` del build de `admin` o `api`, ~80–140 s después de arrancar.
+Síntoma: `npm error Exit handler never called!` durante el build, o `TypeError`/`ENETUNREACH` en los `fetch` del API hacia Gemini o WhatsApp.
+
+**Estado aplicado:** `infra/host/docker-daemon.json` fija `dns: ["100.100.100.100"]`, `ipv6: true` y `fixed-cidr-v6: fd00:dead:beef::/64`. `infra/compose/prod.yml` define la red `app` con `172.20.0.0/16` y `fd00:beef::/64`, y todos los servicios la usan. Las redes user-defined con IPv6 reciben NAT66 automático; el bridge por defecto no se recreó con IPv6, por eso BuildKit sigue necesitando host-network.
 
 Diagnóstico rápido:
 
 ```bash
 sudo docker run --rm alpine getent hosts registry.npmjs.org
-sudo docker run --rm --network=host --dns 100.100.100.100 alpine wget -q -O /dev/null https://registry.npmjs.org/ && echo OK
+sudo docker compose -p la-verdu-stage $BASE exec -T api node -e \
+  'fetch("https://graph.facebook.com/").then(r=>console.log(r.status)).catch(e=>{console.error(e.cause?.code||e.message);process.exit(1)})'
 ```
 
-Si el primer comando no devuelve nada y el segundo imprime `OK`, los DNS públicos (`1.1.1.1`, `8.8.8.8`) están bloqueados desde el host. MagicDNS (`100.100.100.100`) responde solo registros AAAA y el bridge de Docker no tiene ruta IPv6: por eso `docker compose build` sigue fallando aunque el DNS del daemon apunte a MagicDNS. Este CLI tampoco acepta `docker build --dns`.
+Esperado: la primera prueba puede ser vacía en el bridge por defecto; la segunda debe devolver `400` (la TLS llegó al origen). Si devuelve `ENETUNREACH`, la red `app` no tiene IPv6 o el daemon no tiene `100.100.100.100` como DNS.
 
-Procedimiento autorizado (cambia configuración del daemon, requiere aprobación humana):
+Construcción y release con este estado:
 
-1. Hacé backup de `/etc/docker/daemon.json`.
-2. Seteá `"dns": ["100.100.100.100"]` y reiniciá Docker (`live-restore` mantiene los contenedores arriba).
-3. Construí cada imagen con build host-network: `sudo docker build --network=host -f apps/admin/Dockerfile -t la-verdu-stage-admin .` y `sudo docker build --network=host -f Dockerfile.api -t la-verdu-stage-api .` desde `/opt/la-verdu`.
-4. Restaurá `daemon.json` y reiniciá/recargá Docker.
-5. Recién entonces `docker compose -p la-verdu-stage ... up -d --no-deps admin api` y verificá health.
+1. Copiá `infra/host/docker-daemon.json` a `/etc/docker/daemon.json` y reiniciá Docker (`live-restore` mantiene los contenedores arriba). Requiere aprobación humana.
+2. Construí cada imagen con host-network: `sudo docker build --network=host -f apps/admin/Dockerfile -t la-verdu-stage-admin .` y `sudo docker build --network=host -f Dockerfile.api -t la-verdu-stage-api .` desde `/opt/la-verdu`. Este CLI no acepta `docker build --dns`.
+3. Recreá el stack con `docker compose -p la-verdu-stage $BASE up -d` (sin `--no-deps`, para que `db` también pase a la red `app`); el volumen `db-data` se conserva.
+4. Si queda una red `la-verdu-stage_default` vacía, podés borrarla con `sudo docker network rm la-verdu-stage_default`.
+5. Verificá health, admin y un `fetch` externo desde el API antes de registrar `.deployed-revision`.
 
 6. **Rollback:** si falla antes de migrar, recopiá el release anterior completo con los mismos excludes y repetí up `--build`. Si ya migró, el código anterior puede ser incompatible: restauración de DB solo con decisión humana y backup comprobado. No uses el rollback git de guías genéricas.
 
