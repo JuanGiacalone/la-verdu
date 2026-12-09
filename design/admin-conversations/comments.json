@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "comments": [
+    {
+      "id": "afi0jd0z",
+      "file": "03-thread-context.html",
+      "selector": "#main > div:nth-of-type(1) > p",
+      "excerpt": "Contexto del cliente y del pedido al lado del hilo.",
+      "comment": "saquemos esto y hagamos la experiencia mas full screen y simulando whatsapp web aun mas",
+      "createdAt": "2026-12-09T01:23:38.576Z",
+      "status": "resolved",
+      "sentAt": "2026-12-09T01:23:38.595Z",
+      "resolvedAt": "2026-12-09T01:32:21.729Z",
+      "resolution": "Removed the subtitle for a full-height WhatsApp-like workspace and renamed Último inbound to Último mensaje."
+    },
+    {
+      "id": "f78gwpp9",
+      "file": "03-thread-context.html",
+      "selector": "#context > section:nth-of-type(2) > dl > dt:nth-of-type(2)",
+      "excerpt": "Último inbound",
+      "comment": "que diga ultimo mensaje",
+      "createdAt": "2026-12-09T01:23:55.741Z",
+      "status": "resolved",
+      "sentAt": "2026-12-09T01:23:55.761Z",
+      "resolvedAt": "2026-12-09T01:32:21.729Z",
+      "resolution": "Removed the subtitle for a full-height WhatsApp-like workspace and renamed Último inbound to Último mensaje."
+    }
+  ]
+}

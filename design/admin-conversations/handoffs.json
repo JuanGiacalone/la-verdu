@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "03-thread-context.html",
+  "handoffs": {
+    "03-thread-context.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-09T01:24:19.791Z",
+      "startedAt": "2026-12-09T01:24:33.346Z",
+      "implementedAt": null,
+      "note": "Implementing the selected thread-with-context direction in the admin app."
+    }
+  }
+}

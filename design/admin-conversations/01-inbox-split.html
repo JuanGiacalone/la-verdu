@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Conversaciones — Bandeja dividida</title>
+<style>
+  :root{
+    --bg-body:#f1f1f1;--card:#ffffff;--surface:#ffffff;--muted:#f1f1f1;
+    --text:#000000;--text-2:#474747;--border:#00000014;--border-strong:#d4d4d4;
+    --accent:#1b1b1b;--on-accent:#ffffff;
+    --brand-50:#ecfdf5;--brand-100:#d1fae5;--brand-500:#10b981;--brand-700:#047857;--brand-900:#064e3b;
+    --carrot-50:#fff7ed;--carrot-100:#ffedd5;--carrot-700:#c2410c;
+    --corn-100:#fef9c3;--corn-500:#eab308;
+    --slate-50:#f4f7f4;--slate-100:#eef1ec;--slate-200:#e6ebe5;--slate-300:#e2e8f0;--slate-500:#64748b;--slate-600:#475569;
+    --danger:#b91c1c;--danger-bg:#fee2e2;--ok:#047857;--ok-bg:#d1fae5;
+    --r-elem:.625rem;--r-card:.75rem;--r-full:9999px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg-body);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45}
+  button,input{font:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--brand-700);outline-offset:2px}
+  .app{display:flex;min-height:100vh}
+  .nav{width:240px;flex:none;background:var(--brand-900);color:#fff;position:relative;display:flex;flex-direction:column}
+  .nav::before{content:"";height:4px;position:absolute;inset:0 0 auto;background:linear-gradient(90deg,var(--brand-500),var(--carrot-700),var(--corn-500))}
+  .brand{padding:22px 18px 18px;font-weight:700;display:flex;gap:10px;align-items:center}
+  .brand .mark{width:30px;height:30px;border-radius:9px;background:var(--brand-500);color:var(--brand-900);display:grid;place-items:center;font-size:13px}
+  .nav ul{list-style:none;margin:0;padding:6px 0;flex:1}
+  .nav a{display:block;padding:10px 18px;color:#d1fae5;text-decoration:none;font-size:14px;border-left:3px solid transparent}
+  .nav a.active{background:rgba(255,255,255,.10);color:#fff;font-weight:600;border-left-color:var(--brand-500)}
+  .nav .foot{padding:14px 18px;border-top:1px solid rgba(255,255,255,.16);font-size:12px;color:#ecfdf5}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh}
+  .band{background:linear-gradient(90deg,var(--brand-50),var(--carrot-50));border-bottom:1px solid var(--slate-300);padding:18px 32px;flex:none}
+  .crumb{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--brand-700)}
+  .band h1{font-size:24px;margin:2px 0 0;letter-spacing:-.01em}
+  .band p{margin:2px 0 0;color:var(--slate-600);font-size:13px}
+  .workspace{display:grid;grid-template-columns:340px minmax(0,1fr);gap:0;flex:1;min-height:0;padding:16px 24px 24px}
+  .list,.thread{background:var(--card);border:1px solid var(--slate-300);border-radius:var(--r-card);box-shadow:0 1px 2px rgba(15,23,42,.06);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .list{border-radius:var(--r-card) 0 0 var(--r-card);border-right:0}
+  .thread{border-radius:0 var(--r-card) var(--r-card) 0}
+  .list-head{padding:14px;border-bottom:1px solid var(--slate-200)}
+  .list-head h2{font-size:15px;margin:0 0 10px}
+  .search{position:relative}
+  .search label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .search input{width:100%;padding:10px 12px;border:1px solid var(--slate-300);border-radius:var(--r-elem);background:var(--slate-50)}
+  .filters{display:flex;gap:8px;margin:10px 0 0;padding:0;border:0;flex-wrap:wrap}
+  .chip{border:1px solid var(--slate-300);background:var(--card);color:var(--text-2);border-radius:var(--r-full);padding:5px 10px;font-size:12px}
+  .chip[aria-pressed="true"]{background:var(--brand-700);border-color:var(--brand-700);color:#fff;font-weight:600}
+  .convos{overflow-y:auto;flex:1}
+  .convo{width:100%;display:grid;grid-template-columns:38px 1fr auto;gap:10px;text-align:left;align-items:center;padding:12px 14px;border:0;border-bottom:1px solid var(--slate-200);background:var(--card);color:var(--text)}
+  .convo:hover{background:var(--brand-50)}
+  .convo.selected{background:var(--accent);color:var(--on-accent)}
+  .avatar{width:38px;height:38px;border-radius:var(--r-full);background:var(--brand-100);color:var(--brand-900);display:grid;place-items:center;font-weight:700;font-size:12px}
+  .convo.selected .avatar{background:var(--on-accent);color:var(--accent)}
+  .who{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .preview{color:var(--text-2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .convo.selected .preview{color:#d4d4d4}
+  .meta{text-align:right;font-size:11px;color:var(--slate-500);display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+  .convo.selected .meta{color:#d4d4d4}
+  .unread{background:var(--brand-700);color:#fff;border-radius:var(--r-full);min-width:20px;text-align:center;font-size:11px;font-weight:700;padding:2px 6px}
+  .badge{display:inline-flex;padding:3px 8px;border-radius:var(--r-full);font-size:11px;font-weight:700;white-space:nowrap}
+  .badge.escalated{background:var(--danger-bg);color:var(--danger)}
+  .badge.bot{background:var(--brand-100);color:var(--brand-700)}
+  .badge.human{background:var(--carrot-100);color:var(--carrot-700)}
+  .thread-head{padding:14px 18px;border-bottom:1px solid var(--slate-200);display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .thread-head h2{font-size:16px;margin:0 0 4px}
+  .thread-head p{font-size:12px;color:var(--text-2);margin:0}
+  .actions{display:flex;gap:8px}
+  .btn{border-radius:var(--r-elem);border:1px solid var(--slate-300);background:var(--card);color:var(--text);padding:8px 12px;font-weight:600}
+  .btn.primary{background:var(--brand-700);border-color:var(--brand-700);color:#fff}
+  .messages{flex:1;overflow-y:auto;padding:20px 5%;background:var(--slate-50);display:flex;flex-direction:column;gap:12px}
+  .msg{max-width:65%;padding:10px 13px;border-radius:12px;background:var(--card);border:1px solid var(--border);align-self:flex-start}
+  .msg.out{align-self:flex-end;background:var(--brand-100);border-color:var(--brand-500)}
+  .msg .text{margin:0;white-space:pre-wrap}
+  .msg time{display:block;font-size:11px;color:var(--text-2);margin-top:4px;text-align:right}
+  .composer{display:flex;gap:10px;padding:12px 18px;border-top:1px solid var(--slate-200)}
+  .composer input{flex:1;border:1px solid var(--slate-300);border-radius:var(--r-elem);padding:10px 12px;min-width:0}
+  .empty{margin:auto;text-align:center;color:var(--text-2);padding:32px}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  @media (max-width:900px){
+    .app{flex-direction:column}.nav{width:100%}.nav ul,.nav .foot{display:none}
+    .main{height:auto}.workspace{grid-template-columns:1fr;gap:12px;padding:12px}
+    .list,.thread{border-radius:var(--r-card);border:1px solid var(--slate-300)}
+    .messages{min-height:360px}
+  }
+  /* biome-ignore lint/complexity/noImportantStyles: reduced-motion override must win */
+  @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="nav" aria-label="Navegación principal">
+    <div class="brand"><span class="mark">LV</span> La Verdu · Administración</div>
+    <nav><ul>
+      <li><a href="#main">Inicio</a></li><li><a href="#main">Catálogo</a></li><li><a href="#main">Pedidos</a></li>
+      <li><a class="active" href="#main" aria-current="page">Conversaciones</a></li><li><a href="#main">Clientes</a></li>
+      <li><a href="#main">Impresión</a></li><li><a href="#main">Auditoría</a></li>
+    </ul></nav>
+    <div class="foot">dueño · owner</div>
+  </aside>
+  <main class="main" id="main">
+    <div class="band">
+      <div class="crumb">Sucursal Centro</div>
+      <h1>Conversaciones</h1>
+      <p>La lista y la conversación abierta se actualizan cada 10 segundos.</p>
+    </div>
+    <div class="workspace">
+      <section class="list" aria-label="Lista de conversaciones">
+        <div class="list-head">
+          <h2>Bandeja <span id="count" class="sr-only"></span></h2>
+          <div class="search"><label for="q">Buscar conversaciones por teléfono o nombre</label><input id="q" type="search" placeholder="Buscar por teléfono o nombre" /></div>
+          <fieldset class="filters"><legend class="sr-only">Filtrar por estado</legend>
+            <button class="chip" type="button" data-filter="all" aria-pressed="true">Todas</button>
+            <button class="chip" type="button" data-filter="escalated" aria-pressed="false">Escaladas</button>
+            <button class="chip" type="button" data-filter="customer" aria-pressed="false">Clientes</button>
+          </fieldset>
+        </div>
+        <div class="convos" id="convos"></div>
+      </section>
+      <section class="thread" aria-label="Conversación abierta">
+        <div id="thread"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script>
+  const conversations = [
+    {id:'c1',name:'María Fernández',phone:'+5491162041188',state:'ESCALATED',type:'CUSTOMER',time:'09:42',unread:2,preview:'¿Me traés dos kilos de tomate?' ,messages:[
+      {dir:'IN',text:'Hola, ¿tenés tomate perita?',time:'09:38'},{dir:'OUT',text:'¡Hola María! Sí, hoy llegó tomate perita.',time:'09:40'},{dir:'IN',text:'¿Me traés dos kilos de tomate?',time:'09:42'}]},
+    {id:'c2',name:'Carlos Ruiz',phone:'+5491127559034',state:'BOT',type:'CUSTOMER',time:'09:31',unread:0,preview:'Confirmo el pedido, gracias',messages:[
+      {dir:'IN',text:'Quiero 1 kg de banana y 2 lechugas',time:'09:28'},{dir:'OUT',text:'Anotado. ¿Retiro o envío?',time:'09:29'},{dir:'IN',text:'Confirmo el pedido, gracias',time:'09:31'}]},
+    {id:'c3',name:'Ana · Personal',phone:'+5491550447821',state:'HUMAN',type:'STAFF',time:'09:12',unread:1,preview:'Hoy no hay banana',messages:[
+      {dir:'IN',text:'Hoy no hay banana',time:'09:10'},{dir:'OUT',text:'Listo, actualicé disponibilidad.',time:'09:12'}]},
+    {id:'c4',name:'Lucía Gómez',phone:'+5491136904472',state:'BOT',type:'CUSTOMER',time:'Ayer',unread:0,preview:'¿Cuál es el horario de retiro?',messages:[
+      {dir:'IN',text:'¿Cuál es el horario de retiro?',time:'18:04'},{dir:'OUT',text:'Retiramos de 9 a 18, de lunes a sábado.',time:'18:05'}]}
+  ];
+  let selectedId = 'c1';
+  let filter = 'all';
+  const convosEl = document.getElementById('convos');
+  const threadEl = document.getElementById('thread');
+  const countEl = document.getElementById('count');
+  const searchEl = document.getElementById('q');
+
+  function badge(c){
+    const label = c.state === 'ESCALATED' ? 'Escalada' : c.state === 'HUMAN' ? 'Humano' : 'Bot';
+    return `<span class="badge ${c.state.toLowerCase()}">${label}</span>`;
+  }
+  function visible(){
+    const q = searchEl.value.trim().toLowerCase();
+    return conversations.filter(c => {
+      const matchesQ = !q || c.name.toLowerCase().includes(q) || c.phone.includes(q);
+      const matchesFilter = filter === 'all' || (filter === 'escalated' ? c.state === 'ESCALATED' : c.type === 'CUSTOMER');
+      return matchesQ && matchesFilter;
+    });
+  }
+  function renderList(){
+    const rows = visible();
+    countEl.textContent = `${rows.length} conversaciones`;
+    convosEl.innerHTML = rows.length ? rows.map(c => `
+      <button type="button" class="convo ${c.id === selectedId ? 'selected' : ''}" data-id="${c.id}" aria-current="${c.id === selectedId ? 'true' : 'false'}">
+        <span class="avatar" aria-hidden="true">${c.name.slice(0,2).toUpperCase()}</span>
+        <span><span class="who">${c.name}</span><span class="preview">${c.preview}</span></span>
+        <span class="meta"><span>${c.time}</span>${badge(c)}${c.unread ? `<span class="unread">${c.unread}</span>` : ''}</span>
+      </button>`).join('') : '<p class="empty">No hay conversaciones con ese filtro. Probá con otro nombre o quitá el filtro.</p>';
+    convosEl.querySelectorAll('.convo').forEach(b => { b.addEventListener('click', () => open(b.dataset.id)); });
+  }
+  function renderThread(){
+    const c = conversations.find(x => x.id === selectedId);
+    if(!c){threadEl.innerHTML='<div class="empty"><h2>Ninguna conversación abierta</h2><p>Elegí una conversación de la lista para ver los mensajes.</p></div>';return;}
+    threadEl.innerHTML = `
+      <div class="thread-head"><div><h2>${c.name}</h2><p>${c.phone} · ${badge(c)}</p></div>
+        <div class="actions"><button type="button" class="btn" id="toggle">Ver datos</button><button type="button" class="btn primary" id="resolve">Resolver</button></div></div>
+      <div class="messages" id="messages" role="log" aria-label="Mensajes de ${c.name}">
+        ${c.messages.map(m=>`<div class="msg ${m.dir==='OUT'?'out':''}"><p class="text">${m.text}</p><time>${m.time}</time></div>`).join('')}
+      </div>
+      <form class="composer" id="composer"><label class="sr-only" for="reply">Responder a ${c.name}</label><input id="reply" placeholder="Escribí una respuesta…" autocomplete="off" /><button class="btn primary" type="submit">Enviar</button></form>`;
+    document.getElementById('resolve').addEventListener('click',()=>{c.state='BOT';renderList();renderThread();});
+    document.getElementById('toggle').addEventListener('click',e=>{e.target.textContent = e.target.textContent==='Ver datos'?'Ocultar datos':'Ver datos';});
+    document.getElementById('composer').addEventListener('submit',e=>{
+      e.preventDefault();const input=e.currentTarget.querySelector('input');const text=input.value.trim();if(!text)return;
+      c.messages.push({dir:'OUT',text,time:'Ahora'});c.preview=text;c.time='Ahora';input.value='';renderList();renderThread();document.getElementById('messages').scrollTop=99999;
+    });
+  }
+  function open(id){selectedId=id;renderList();renderThread();}
+  searchEl.addEventListener('input',renderList);
+  document.querySelectorAll('.chip').forEach(b=>{b.addEventListener('click',()=>{
+    filter=b.dataset.filter;document.querySelectorAll('.chip').forEach(x=>{x.setAttribute('aria-pressed',String(x===b));});renderList();
+  });});
+  renderList();renderThread();
+</script>
+</body>
+</html>

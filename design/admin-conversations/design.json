@@ -1,0 +1,27 @@
+{
+  "title": "Admin conversations redesign",
+  "brief": "Deep redesign of the La Verdu admin /conversations page so staff can switch chats reliably, scan the queue, reply, and see customer/order context. Inspired by the structure of jazimabbas/whatsapp-web-ui, expressed with the project's Astryx neutral and Mercado fresco tokens.",
+  "artboards": [
+    {
+      "file": "01-inbox-split.html",
+      "title": "Inbox dividido",
+      "tradeoff": "Chat-first three-column familiarity; the 340px list competes with the thread on narrower screens.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-triage-queue.html",
+      "title": "Cola de triaje",
+      "tradeoff": "Compact, sortable-style queue makes escalation scanning fast; less immersive as a conversation surface.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-thread-context.html",
+      "title": "Hilo con contexto",
+      "tradeoff": "Keeps order and customer context beside every reply; the middle thread is narrower than in the inbox direction.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}
