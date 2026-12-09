@@ -1,3 +1,5 @@
+import { joinUrl } from "../http/url.js";
+
 export interface ChatMessage {
   readonly role: "system" | "user" | "assistant";
   readonly content: string;
@@ -21,7 +23,7 @@ export interface ChatModel {
 export function createHostedChatModel(apiKey: string, baseUrl: string, model: string): ChatModel {
   return {
     async complete(messages, options) {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
+      const response = await fetch(joinUrl(baseUrl, "chat/completions"), {
         method: "POST",
         headers: {
           "content-type": "application/json",

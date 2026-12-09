@@ -273,4 +273,20 @@ describe("parseCustomerOrder", () => {
       },
     });
   });
+
+  it("normalizes a trailing slash in the LLM base URL", async () => {
+    const { database } = createParserDatabase([], null);
+    const fetchMock = successfulFetch({ items: [] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await parseCustomerOrder(
+      "http://llm.test/",
+      "secret-key",
+      "model-test",
+      "mensaje privado",
+      database,
+    );
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://llm.test/chat/completions");
+  });
 });

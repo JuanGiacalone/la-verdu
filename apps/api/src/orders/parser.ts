@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { recordDiagnostic } from "../diagnostics.js";
+import { joinUrl } from "../http/url.js";
 import { GeminiCallError, geminiGenerate } from "../llm/gemini.js";
 
 const AGENT_NOTES_LIMIT = 4000;
@@ -101,7 +102,7 @@ Reglas:
     } else {
       let response: Awaited<ReturnType<typeof fetch>>;
       try {
-        response = await fetch(`${baseUrl}/chat/completions`, {
+        response = await fetch(joinUrl(baseUrl, "chat/completions"), {
           method: "POST",
           headers: {
             "content-type": "application/json",

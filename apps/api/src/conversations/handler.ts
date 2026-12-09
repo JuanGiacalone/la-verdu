@@ -8,6 +8,7 @@ import {
 import type { WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { joinUrl } from "../http/url.js";
 import { geminiGenerate } from "../llm/gemini.js";
 import type { SttProvider } from "../stt/interface.js";
 
@@ -302,7 +303,7 @@ Reglas:
       { text: message || "El audio contiene los cambios de disponibilidad/precio." },
     ]);
   } else {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
+    const response = await fetch(joinUrl(baseUrl, "chat/completions"), {
       method: "POST",
       headers: {
         "content-type": "application/json",

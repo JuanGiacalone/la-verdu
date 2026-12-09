@@ -1,4 +1,5 @@
 import type { AppConfig } from "../config.js";
+import { joinUrl } from "../http/url.js";
 
 export interface SttResult {
   readonly text: string;
@@ -21,7 +22,7 @@ export function createHostedStt(apiKey: string, baseUrl: string, model: string):
       formData.append("model", model);
       formData.append("language", "es");
 
-      const response = await fetch(`${baseUrl}/audio/transcriptions`, {
+      const response = await fetch(joinUrl(baseUrl, "audio/transcriptions"), {
         method: "POST",
         headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
         body: formData,
