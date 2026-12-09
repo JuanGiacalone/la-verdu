@@ -1,5 +1,17 @@
 import type { Buffer } from "node:buffer";
 
+export type GeminiCallStage = "request" | "response" | "parse";
+
+export class GeminiCallError extends Error {
+  readonly stage: GeminiCallStage;
+
+  constructor(stage: GeminiCallStage, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "GeminiCallError";
+    this.stage = stage;
+  }
+}
+
 /**
  * Calls Google Gemini's native generateContent endpoint with optional inline
  * audio (base64). Used for the "single-API multimodal" approach where a
@@ -37,26 +49,57 @@ export async function geminiGenerate(
     model,
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ role: "user", parts }],
-      generationConfig: { temperature: 0 },
-    }),
-  });
+  let response: Awaited<ReturnType<typeof fetch>>;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: { temperature: 0 },
+      }),
+    });
+  } catch (cause) {
+    throw new GeminiCallError("request", "Gemini request failed", { cause });
+  }
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
-    throw new Error(`Gemini failed: ${response.status} ${body.slice(0, 300)}`);
+    throw new GeminiCallError(
+      "response",
+      `Gemini failed: ${response.status} ${body.slice(0, 300)}`.trim(),
+    );
   }
 
-  const data = (await response.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-  return text;
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch (cause) {
+    throw new GeminiCallError("response", "Gemini response body was not valid JSON", { cause });
+  }
+
+  if (!data || typeof data !== "object") {
+    throw new GeminiCallError("parse", "Gemini returned an unexpected payload");
+  }
+
+  const candidates = (data as { candidates?: unknown }).candidates;
+  const firstCandidate = Array.isArray(candidates) ? candidates[0] : undefined;
+  const contentParts =
+    firstCandidate && typeof firstCandidate === "object"
+      ? (firstCandidate as { content?: { parts?: unknown } }).content?.parts
+      : undefined;
+
+  if (contentParts != null && !Array.isArray(contentParts)) {
+    throw new GeminiCallError("parse", "Gemini returned malformed content parts");
+  }
+
+  return (contentParts ?? [])
+    .map((part: unknown) => {
+      const text = part && typeof part === "object" ? (part as { text?: unknown }).text : undefined;
+      return text == null ? "" : String(text);
+    })
+    .join("");
 }
 
 /**

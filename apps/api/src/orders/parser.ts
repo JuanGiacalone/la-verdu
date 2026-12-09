@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { recordDiagnostic } from "../diagnostics.js";
-import { geminiGenerate } from "../llm/gemini.js";
+import { GeminiCallError, geminiGenerate } from "../llm/gemini.js";
 
 const AGENT_NOTES_LIMIT = 4000;
 
@@ -179,12 +179,17 @@ Reglas:
     });
     return result;
   } catch (error) {
-    await recordParserDiagnostic(db, "AI_PARSE_ERROR", {
+    const details: Record<string, unknown> = {
       model,
-      stage,
+      stage: error instanceof GeminiCallError ? error.stage : stage,
       status: responseStatus,
       errorName: error instanceof Error ? error.name : "UnknownError",
-    });
+    };
+    const cause = error instanceof GeminiCallError ? error.cause : undefined;
+    if (cause instanceof Error) {
+      details.errorCauseName = cause.name;
+    }
+    await recordParserDiagnostic(db, "AI_PARSE_ERROR", details);
     throw error;
   }
 }

@@ -3,6 +3,89 @@ import { eq } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 
+export type WhatsAppCallStage = "request" | "response" | "parse";
+
+export class WhatsAppCallError extends Error {
+  readonly operation: string;
+  readonly stage: WhatsAppCallStage;
+  readonly status?: number;
+
+  constructor(
+    operation: string,
+    stage: WhatsAppCallStage,
+    message: string,
+    options?: { cause?: unknown; status?: number },
+  ) {
+    super(message, options);
+    this.name = "WhatsAppCallError";
+    this.operation = operation;
+    this.stage = stage;
+    if (options?.status !== undefined) {
+      this.status = options.status;
+    }
+  }
+}
+
+async function whatsappRequest(
+  operation: string,
+  url: string,
+  init: Parameters<typeof fetch>[1],
+): Promise<Awaited<ReturnType<typeof fetch>>> {
+  try {
+    return await fetch(url, init);
+  } catch (cause) {
+    throw new WhatsAppCallError(operation, "request", "WhatsApp request failed", { cause });
+  }
+}
+
+async function whatsappJson(
+  operation: string,
+  response: Awaited<ReturnType<typeof fetch>>,
+): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (cause) {
+    throw new WhatsAppCallError(
+      operation,
+      "response",
+      "WhatsApp response body was not valid JSON",
+      {
+        cause,
+        status: response.status,
+      },
+    );
+  }
+}
+
+async function whatsappErrorBody(
+  operation: string,
+  response: Awaited<ReturnType<typeof fetch>>,
+): Promise<string> {
+  try {
+    return await response.text();
+  } catch (cause) {
+    throw new WhatsAppCallError(operation, "response", "WhatsApp error body could not be read", {
+      cause,
+      status: response.status,
+    });
+  }
+}
+
+function providerMessageId(operation: string, data: unknown): string {
+  if (!data || typeof data !== "object") {
+    throw new WhatsAppCallError(operation, "parse", "WhatsApp returned an unexpected payload");
+  }
+  const messages = (data as { messages?: unknown }).messages;
+  if (messages == null) return "";
+  if (!Array.isArray(messages)) {
+    throw new WhatsAppCallError(operation, "parse", "WhatsApp returned malformed messages");
+  }
+  const first = messages[0];
+  if (!first || typeof first !== "object") return "";
+  const id = (first as { id?: unknown }).id;
+  return typeof id === "string" ? id : "";
+}
+
 const outboundPersistence = new WeakMap<WhatsAppChannel, Database>();
 
 /** Connects the shared channel to conversation storage without changing sender call sites. */
@@ -190,7 +273,10 @@ export function createWhatsAppChannel(config: WhatsAppChannelConfig): WhatsAppCh
 
   const channel: WhatsAppChannel = {
     async sendText(to, body) {
-      const response = await fetch(`${baseUrl}/messages`, {
+      if (typeof to !== "string") {
+        throw new WhatsAppCallError("sendText", "request", "WhatsApp recipient is invalid");
+      }
+      const response = await whatsappRequest("sendText", `${baseUrl}/messages`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -205,10 +291,16 @@ export function createWhatsAppChannel(config: WhatsAppChannelConfig): WhatsAppCh
         }),
       });
       if (!response.ok) {
-        throw new Error(`WhatsApp sendText failed: ${response.status} ${await response.text()}`);
+        const body = await whatsappErrorBody("sendText", response);
+        throw new WhatsAppCallError(
+          "sendText",
+          "response",
+          `WhatsApp sendText failed: ${response.status} ${body}`,
+          { status: response.status },
+        );
       }
-      const data = (await response.json()) as { messages?: Array<{ id: string }> };
-      const waMessageId = data.messages?.[0]?.id ?? "";
+      const data = await whatsappJson("sendText", response);
+      const waMessageId = providerMessageId("sendText", data);
       const database = outboundPersistence.get(channel);
       if (database) {
         await persistWhatsAppOutboundMessage(database, to, waMessageId, body);
@@ -219,7 +311,10 @@ export function createWhatsAppChannel(config: WhatsAppChannelConfig): WhatsAppCh
     },
 
     async sendTemplate(to, templateName, language, components) {
-      const response = await fetch(`${baseUrl}/messages`, {
+      if (typeof to !== "string") {
+        throw new WhatsAppCallError("sendTemplate", "request", "WhatsApp recipient is invalid");
+      }
+      const response = await whatsappRequest("sendTemplate", `${baseUrl}/messages`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -238,37 +333,82 @@ export function createWhatsAppChannel(config: WhatsAppChannelConfig): WhatsAppCh
         }),
       });
       if (!response.ok) {
-        throw new Error(
-          `WhatsApp sendTemplate failed: ${response.status} ${await response.text()}`,
+        const body = await whatsappErrorBody("sendTemplate", response);
+        throw new WhatsAppCallError(
+          "sendTemplate",
+          "response",
+          `WhatsApp sendTemplate failed: ${response.status} ${body}`,
+          { status: response.status },
         );
       }
-      const data = (await response.json()) as { messages?: Array<{ id: string }> };
-      return data.messages?.[0]?.id ?? "";
+      const data = await whatsappJson("sendTemplate", response);
+      return providerMessageId("sendTemplate", data);
     },
 
     async downloadMedia(mediaId) {
       // First get the media URL.
-      const metaResponse = await fetch(
+      const metaResponse = await whatsappRequest(
+        "media_meta",
         `https://graph.facebook.com/${config.apiVersion}/${mediaId}`,
         {
           headers: { authorization: `Bearer ${config.accessToken}` },
         },
       );
       if (!metaResponse.ok) {
-        throw new Error(`WhatsApp media meta failed: ${metaResponse.status}`);
+        await whatsappErrorBody("media_meta", metaResponse);
+        throw new WhatsAppCallError(
+          "media_meta",
+          "response",
+          `WhatsApp media meta failed: ${metaResponse.status}`,
+          { status: metaResponse.status },
+        );
       }
-      const meta = (await metaResponse.json()) as { url?: string };
-      if (!meta.url) {
+      const meta = await whatsappJson("media_meta", metaResponse);
+      if (!meta || typeof meta !== "object") {
+        throw new WhatsAppCallError(
+          "media_meta",
+          "parse",
+          "WhatsApp returned an unexpected payload",
+        );
+      }
+      const mediaUrl = (meta as { url?: unknown }).url;
+      if (typeof mediaUrl !== "string" || !mediaUrl) {
         throw new Error("WhatsApp media URL missing");
       }
 
-      const mediaResponse = await fetch(meta.url, {
+      const mediaResponse = await whatsappRequest("media_download", mediaUrl, {
         headers: { authorization: `Bearer ${config.accessToken}` },
       });
       if (!mediaResponse.ok) {
-        throw new Error(`WhatsApp media download failed: ${mediaResponse.status}`);
+        await whatsappErrorBody("media_download", mediaResponse);
+        throw new WhatsAppCallError(
+          "media_download",
+          "response",
+          `WhatsApp media download failed: ${mediaResponse.status}`,
+          { status: mediaResponse.status },
+        );
       }
-      const buffer = await mediaResponse.arrayBuffer();
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await mediaResponse.arrayBuffer();
+      } catch (cause) {
+        throw new WhatsAppCallError(
+          "media_download",
+          "response",
+          "WhatsApp media body could not be read",
+          {
+            cause,
+            status: mediaResponse.status,
+          },
+        );
+      }
+      if (!(buffer instanceof ArrayBuffer)) {
+        throw new WhatsAppCallError(
+          "media_download",
+          "parse",
+          "WhatsApp returned an unexpected media body",
+        );
+      }
       return Buffer.from(buffer);
     },
   };

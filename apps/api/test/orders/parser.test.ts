@@ -173,4 +173,73 @@ describe("parseCustomerOrder", () => {
     expect(diagnostic).not.toContain("secret-key");
     expect(diagnostic).not.toContain("mensaje privado");
   });
+
+  it("records an audio transport failure with its underlying cause", async () => {
+    const { database, diagnosticValues } = createParserDatabase([], null);
+    const cause = new TypeError("fetch failed");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(cause));
+
+    await expect(
+      parseCustomerOrder(
+        "http://llm.test",
+        "secret-key",
+        "model-test",
+        "mensaje privado",
+        database,
+        Buffer.from("audio"),
+        "audio/ogg",
+      ),
+    ).rejects.toMatchObject({ name: "GeminiCallError", stage: "request", cause });
+
+    expect(diagnosticValues).toHaveBeenCalledWith({
+      actor: "application:ai",
+      action: "AI_PARSE_ERROR",
+      entity: "order_parser",
+      entityId: undefined,
+      afterJson: {
+        model: "model-test",
+        stage: "request",
+        status: undefined,
+        errorName: "GeminiCallError",
+        errorCauseName: "TypeError",
+      },
+    });
+  });
+
+  it("classifies a malformed Gemini response as a parse-stage failure", async () => {
+    const { database, diagnosticValues } = createParserDatabase([], null);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ candidates: [{ content: { parts: {} } }] }),
+      }),
+    );
+
+    await expect(
+      parseCustomerOrder(
+        "http://llm.test",
+        "secret-key",
+        "model-test",
+        "mensaje privado",
+        database,
+        Buffer.from("audio"),
+        "audio/ogg",
+      ),
+    ).rejects.toMatchObject({ name: "GeminiCallError", stage: "parse" });
+
+    expect(diagnosticValues).toHaveBeenCalledWith({
+      actor: "application:ai",
+      action: "AI_PARSE_ERROR",
+      entity: "order_parser",
+      entityId: undefined,
+      afterJson: {
+        model: "model-test",
+        stage: "parse",
+        status: undefined,
+        errorName: "GeminiCallError",
+      },
+    });
+  });
 });

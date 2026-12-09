@@ -5,6 +5,7 @@ import {
   enableWhatsAppOutboundPersistence,
   parseWebhookPayload,
   verifyWebhookSignature,
+  WhatsAppCallError,
   type WhatsAppChannel,
 } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
@@ -25,6 +26,49 @@ export interface WebhookDeps {
     contactName?: string;
     isStaff: boolean;
   }) => Promise<void>;
+}
+
+const SAFE_ERROR_CAUSE_CODES = new Set([
+  "EAI_AGAIN",
+  "EADDRNOTAVAIL",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "EPIPE",
+  "ETIMEDOUT",
+  "CERT_HAS_EXPIRED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+function diagnosticDetails(base: Record<string, unknown>, error: unknown): Record<string, unknown> {
+  const details: Record<string, unknown> = {
+    ...base,
+    errorName: error instanceof Error ? error.name : "Error",
+  };
+  if (error instanceof WhatsAppCallError) {
+    details.operation = error.operation;
+    details.callStage = error.stage;
+    if (error.status !== undefined) {
+      details.status = error.status;
+    }
+    const cause = error.cause;
+    if (cause instanceof Error) {
+      details.errorCauseName = cause.name;
+    }
+    if (
+      cause &&
+      typeof cause === "object" &&
+      "code" in cause &&
+      typeof cause.code === "string" &&
+      SAFE_ERROR_CAUSE_CODES.has(cause.code)
+    ) {
+      details.errorCauseCode = cause.code;
+    }
+  }
+  return details;
 }
 
 /**
@@ -163,11 +207,10 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
             action: "AI_PROCESSING_ERROR",
             entity: "conversation",
             entityId: convId,
-            details: {
-              stage: "message_processing",
-              messageType: msg.type,
-              errorName: error instanceof Error ? error.name : "Error",
-            },
+            details: diagnosticDetails(
+              { stage: "message_processing", messageType: msg.type },
+              error,
+            ),
           }).catch(() => {});
         }
         try {
@@ -181,10 +224,7 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
               action: "WHATSAPP_FALLBACK_ERROR",
               entity: "conversation",
               entityId: convId,
-              details: {
-                stage: "customer_fallback",
-                errorName: fallbackError instanceof Error ? fallbackError.name : "Error",
-              },
+              details: diagnosticDetails({ stage: "customer_fallback" }, fallbackError),
             }).catch(() => {});
           }
         }

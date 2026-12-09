@@ -298,4 +298,66 @@ describe("WhatsApp conversation activity", () => {
       direction: "INBOUND",
     });
   });
+
+  it("classifies processing and fallback transport failures without leaking secrets", async () => {
+    const store = new WebhookStore();
+    store.addConversation();
+    const cause = Object.assign(new TypeError("fetch failed"), { code: "EAI_AGAIN" });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(cause));
+    const whatsapp = channel();
+    app = await appFor(store, whatsapp, async ({ phoneE164 }) => {
+      await whatsapp.sendText(phoneE164, "Quiero hacer un pedido");
+    });
+
+    await post(app);
+    await vi.waitFor(() => expect(store.audits).toHaveLength(2));
+
+    expect(store.audits[0]).toMatchObject({
+      action: "AI_PROCESSING_ERROR",
+      afterJson: {
+        stage: "message_processing",
+        messageType: "text",
+        errorName: "WhatsAppCallError",
+        operation: "sendText",
+        callStage: "request",
+        errorCauseName: "TypeError",
+        errorCauseCode: "EAI_AGAIN",
+      },
+    });
+    expect(store.audits[1]).toMatchObject({
+      action: "WHATSAPP_FALLBACK_ERROR",
+      afterJson: {
+        stage: "customer_fallback",
+        errorName: "WhatsAppCallError",
+        operation: "sendText",
+        callStage: "request",
+        errorCauseName: "TypeError",
+        errorCauseCode: "EAI_AGAIN",
+      },
+    });
+    const audits = JSON.stringify(store.audits);
+    expect(audits).not.toContain("test-token");
+    expect(audits).not.toContain(PHONE);
+    expect(audits).not.toContain("Quiero hacer un pedido");
+  });
+
+  it("omits non-allowlisted cause codes from both diagnostics", async () => {
+    const store = new WebhookStore();
+    store.addConversation();
+    const secretCode = "test-token";
+    const cause = Object.assign(new TypeError("fetch failed"), { code: secretCode });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(cause));
+    const whatsapp = channel();
+    app = await appFor(store, whatsapp, async ({ phoneE164 }) => {
+      await whatsapp.sendText(phoneE164, "Quiero hacer un pedido");
+    });
+
+    await post(app);
+    await vi.waitFor(() => expect(store.audits).toHaveLength(2));
+
+    for (const audit of store.audits) {
+      expect(audit.afterJson).not.toHaveProperty("errorCauseCode");
+    }
+    expect(JSON.stringify(store.audits)).not.toContain(secretCode);
+  });
 });
