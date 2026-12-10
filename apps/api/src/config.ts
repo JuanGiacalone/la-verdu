@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizePrinterTarget, parsePrinterTarget } from "./printing/target.js";
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -24,6 +25,8 @@ export interface AppConfig {
   readonly sttBaseUrl: string;
   readonly sttApiKey: string;
   readonly sttModel: string;
+  readonly printerAddress: string;
+  readonly printerPort: number | null;
 }
 
 function isValidTimezone(value: string): boolean {
@@ -59,6 +62,12 @@ const envSchema = z.object({
   STT_BASE_URL: z.string().default("http://localhost:8083"),
   STT_API_KEY: z.string().default(""),
   STT_MODEL: z.string().default("stt-stub"),
+  PRINTER_ADDRESS: z.string().default("tcp://127.0.0.1:9100"),
+  PRINTER_PORT: z
+    .string()
+    .regex(/^\d+$/, "must be an integer")
+    .default("9100")
+    .refine((value) => Number(value) >= 1 && Number(value) <= 65535, "must be between 1 and 65535"),
 });
 
 /**
@@ -75,6 +84,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   }
 
   const values = result.data;
+  const printerAddress = normalizePrinterTarget(values.PRINTER_ADDRESS, values.PRINTER_PORT);
   return {
     nodeEnv: values.NODE_ENV,
     port: Number(values.PORT),
@@ -92,5 +102,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     sttBaseUrl: values.STT_BASE_URL,
     sttApiKey: values.STT_API_KEY,
     sttModel: values.STT_MODEL,
+    printerAddress,
+    printerPort: parsePrinterTarget(printerAddress)?.port ?? null,
   };
 }

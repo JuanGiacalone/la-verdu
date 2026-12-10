@@ -70,7 +70,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     registerProductRoutes(app, options.database);
     registerProductCrudRoutes(app, options.database);
     registerBusinessRoutes(app, options.database);
-    registerBranchRoutes(app, options.database);
+    registerBranchRoutes(app, options.database, {
+      printerAddress: options.config.printerAddress,
+      printerPort: options.config.printerPort,
+    });
     registerAvailabilityRoutes(app, options.database);
     registerConversationRoutes(app, options.database);
     registerCustomerRoutes(app, options.database);

@@ -3,6 +3,17 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { normalizePrinterTarget } from "../printing/target.js";
+
+export interface PrinterDefaults {
+  readonly printerAddress: string;
+  readonly printerPort: number | null;
+}
+
+const DEFAULT_PRINTER: PrinterDefaults = {
+  printerAddress: "tcp://127.0.0.1:9100",
+  printerPort: 9100,
+};
 
 const branchBody = z.object({
   shortName: z.string().min(1).max(20),
@@ -17,11 +28,30 @@ const branchBody = z.object({
     .optional(),
   deliveryEnabled: z.boolean().default(true),
   priority: z.number().int().min(0).default(0),
-  printerAddress: z.string().optional(),
+  printerAddress: z.string().nullable().optional(),
+  printerPort: z.number().int().min(1).max(65535).optional(),
   active: z.boolean().default(true),
 });
 
-export function registerBranchRoutes(app: FastifyInstance, database: Database): void {
+function resolvePrinterAddress(input: {
+  printerAddress?: string | null;
+  printerPort?: number;
+}): string | null | undefined {
+  if (input.printerAddress === undefined) return undefined;
+  if (input.printerAddress === null || !input.printerAddress.trim()) return null;
+  const embeddedPort = input.printerAddress.match(/:(\d+)$/)?.[1];
+  return normalizePrinterTarget(input.printerAddress, input.printerPort ?? embeddedPort);
+}
+
+export function registerBranchRoutes(
+  app: FastifyInstance,
+  database: Database,
+  printerDefaults: PrinterDefaults = DEFAULT_PRINTER,
+): void {
+  app.get("/admin/printer-defaults", async (_request, reply) => {
+    return reply.code(200).send(printerDefaults);
+  });
+
   app.get("/admin/branches", async (_request, reply) => {
     const branches = await database.select().from(schema.branch).orderBy(schema.branch.priority);
     return reply.code(200).send(branches);
@@ -46,6 +76,14 @@ export function registerBranchRoutes(app: FastifyInstance, database: Database): 
       return reply.code(400).send({ error: parsed.error.issues.map((i) => i.message).join(", ") });
     }
     const data = parsed.data;
+    let printerAddress: string | null;
+    try {
+      printerAddress = resolvePrinterAddress(data) ?? null;
+    } catch (error) {
+      return reply
+        .code(400)
+        .send({ error: error instanceof Error ? error.message : "Destino de impresora inválido" });
+    }
     const rows = await database
       .insert(schema.branch)
       .values({
@@ -58,7 +96,7 @@ export function registerBranchRoutes(app: FastifyInstance, database: Database): 
         dayStartAt: data.dayStartAt ?? data.opensAt,
         deliveryEnabled: data.deliveryEnabled,
         priority: data.priority,
-        printerAddress: data.printerAddress ?? null,
+        printerAddress,
         active: data.active,
       })
       .returning();
@@ -72,6 +110,14 @@ export function registerBranchRoutes(app: FastifyInstance, database: Database): 
       return reply.code(400).send({ error: parsed.error.issues.map((i) => i.message).join(", ") });
     }
     const data = parsed.data;
+    let printerAddress: string | null | undefined;
+    try {
+      printerAddress = resolvePrinterAddress(data);
+    } catch (error) {
+      return reply
+        .code(400)
+        .send({ error: error instanceof Error ? error.message : "Destino de impresora inválido" });
+    }
     const rows = await database
       .update(schema.branch)
       .set({
@@ -84,7 +130,7 @@ export function registerBranchRoutes(app: FastifyInstance, database: Database): 
         ...(data.dayStartAt !== undefined && { dayStartAt: data.dayStartAt }),
         ...(data.deliveryEnabled !== undefined && { deliveryEnabled: data.deliveryEnabled }),
         ...(data.priority !== undefined && { priority: data.priority }),
-        ...(data.printerAddress !== undefined && { printerAddress: data.printerAddress }),
+        ...(printerAddress !== undefined && { printerAddress }),
         ...(data.active !== undefined && { active: data.active }),
         updatedAt: new Date(),
       })

@@ -21,6 +21,8 @@ const config: AppConfig = {
   sttBaseUrl: "http://localhost:8083",
   sttApiKey: "",
   sttModel: "stt-stub",
+  printerAddress: "tcp://127.0.0.1:9100",
+  printerPort: 9100,
 };
 
 describe("health and metrics routes", () => {

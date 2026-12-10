@@ -41,6 +41,23 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...validEnv, PORT: "abc" })).toThrow(/PORT/);
   });
 
+  it("uses the main app printer defaults and reads explicit env values", () => {
+    expect(loadConfig(validEnv).printerAddress).toBe("tcp://127.0.0.1:9100");
+    expect(loadConfig(validEnv).printerPort).toBe(9100);
+
+    const explicit = loadConfig({
+      ...validEnv,
+      PRINTER_ADDRESS: "tcp://printer-sim:9101",
+      PRINTER_PORT: "9101",
+    });
+    expect(explicit.printerAddress).toBe("tcp://printer-sim:9101");
+    expect(explicit.printerPort).toBe(9101);
+  });
+
+  it("rejects an invalid printer port", () => {
+    expect(() => loadConfig({ ...validEnv, PRINTER_PORT: "70000" })).toThrow(/PRINTER_PORT/);
+  });
+
   it("rejects an unknown timezone", () => {
     expect(() => loadConfig({ ...validEnv, TZ_APP: "Mars/Olympus" })).toThrow(/TZ_APP/);
   });
