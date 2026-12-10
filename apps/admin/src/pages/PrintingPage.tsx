@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listBranches, listPrintJobs, reprintJob, retryJob } from "../api/endpoints.js";
 import type { Branch, PrintJob } from "../api/types.js";
+import { parsePrintPreview } from "./printingView.js";
 
 export function PrintingPage() {
   const [jobs, setJobs] = useState<PrintJob[]>([]);
@@ -8,6 +9,7 @@ export function PrintingPage() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [branchId, setBranchId] = useState("");
+  const branchNames = new Map(branches.map((branch) => [branch.id, branch.shortName]));
 
   async function load() {
     try {
@@ -78,6 +80,9 @@ export function PrintingPage() {
           <thead className="bg-slate-100">
             <tr>
               <th className="text-left p-2">Pedido</th>
+              <th className="text-left p-2">Cliente</th>
+              <th className="text-left p-2">Dirección</th>
+              <th className="text-left p-2">Sucursal</th>
               <th className="text-left p-2">Tipo</th>
               <th className="text-left p-2">Estado</th>
               <th className="text-left p-2">Intentos</th>
@@ -86,28 +91,42 @@ export function PrintingPage() {
             </tr>
           </thead>
           <tbody>
-            {jobs.map((j) => (
-              <tr key={j.id} className="border-t">
-                <td className="p-2">{j.orderId}</td>
-                <td className="p-2">{j.kind}</td>
-                <td className="p-2">{j.status}</td>
-                <td className="p-2">{j.attempts}</td>
-                <td className="p-2">{new Date(j.createdAt).toLocaleString()}</td>
-                <td className="p-2 space-x-2">
-                  {(j.status === "ABANDONED" || j.status === "FAILED") && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        j.status === "FAILED" ? handleRetry(j.id) : handleReprint(j.id)
-                      }
-                      className="text-xs px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-brand-700 font-medium"
-                    >
-                      {j.status === "FAILED" ? "Reintentar" : "Reimprimir"}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
+            {jobs.map((j) => {
+              const preview = parsePrintPreview(j.previewText);
+              return (
+                <tr key={j.id} className="border-t">
+                  <td className="p-2">
+                    <div className="font-medium">
+                      {preview.orderNumber ? `Pedido #${preview.orderNumber}` : "Pedido"}
+                    </div>
+                    <details className="mt-1 text-xs">
+                      <summary className="cursor-pointer text-slate-600">UUID del pedido</summary>
+                      <code className="mt-1 block break-all text-slate-600">{j.orderId}</code>
+                    </details>
+                  </td>
+                  <td className="p-2">{preview.customerName ?? "—"}</td>
+                  <td className="p-2">{preview.deliveryAddress ?? "—"}</td>
+                  <td className="p-2">{branchNames.get(j.branchId) ?? "—"}</td>
+                  <td className="p-2">{j.kind}</td>
+                  <td className="p-2">{j.status}</td>
+                  <td className="p-2">{j.attempts}</td>
+                  <td className="p-2">{new Date(j.createdAt).toLocaleString()}</td>
+                  <td className="p-2 space-x-2">
+                    {(j.status === "ABANDONED" || j.status === "FAILED") && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          j.status === "FAILED" ? handleRetry(j.id) : handleReprint(j.id)
+                        }
+                        className="text-xs px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-brand-700 font-medium"
+                      >
+                        {j.status === "FAILED" ? "Reintentar" : "Reimprimir"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

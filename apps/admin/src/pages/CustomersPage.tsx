@@ -165,7 +165,7 @@ export function CustomersPage() {
               <th className="text-left p-2">Nombre</th>
               <th className="text-left p-2">Teléfono</th>
               <th className="text-left p-2">Pedidos</th>
-              <th className="text-left p-2">Consentimiento</th>
+              <th className="text-left p-2">Dirección</th>
               <th className="text-left p-2">Acciones</th>
             </tr>
           </thead>
@@ -175,9 +175,7 @@ export function CustomersPage() {
                 <td className="p-2">{c.name ?? "—"}</td>
                 <td className="p-2">{c.phoneE164}</td>
                 <td className="p-2">{c.orderCount}</td>
-                <td className="p-2">
-                  {c.consentAt ? new Date(c.consentAt).toLocaleDateString() : "—"}
-                </td>
+                <td className="p-2">{c.addressText?.trim() || "—"}</td>
                 <td className="p-2 space-x-2">
                   <button
                     type="button"

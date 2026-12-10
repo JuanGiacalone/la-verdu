@@ -1,20 +1,48 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getOrderSummary, listOpsStatus, listOrders } from "../api/endpoints.js";
-import type { AgentSession, Alert, OpsStatus, Order, OrderSummary } from "../api/types.js";
+import {
+  getCustomer,
+  getOrderSummary,
+  listBranches,
+  listOpsStatus,
+  listOrders,
+} from "../api/endpoints.js";
+import type {
+  AgentSession,
+  Alert,
+  Branch,
+  Customer,
+  OpsStatus,
+  Order,
+  OrderSummary,
+} from "../api/types.js";
+
+export function selectRecentOrders(orders: Order[]): Order[] {
+  return [...orders]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 5);
+}
 
 export function DashboardPage() {
   const [ops, setOps] = useState<OpsStatus | null>(null);
   const [summary, setSummary] = useState<OrderSummary | null>(null);
   const [recent, setRecent] = useState<Order[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([listOpsStatus(), getOrderSummary(), listOrders()])
-      .then(([o, s, r]) => {
+    Promise.all([listOpsStatus(), getOrderSummary(), listOrders(), listBranches()])
+      .then(async ([o, s, r, b]) => {
+        const recentOrders = selectRecentOrders(r);
+        const customerIds = [...new Set(recentOrders.map((recentOrder) => recentOrder.customerId))];
+        const customerRows = await Promise.all(customerIds.map((id) => getCustomer(id)));
+
         setOps(o);
         setSummary(s);
-        setRecent(r.slice(0, 5));
+        setRecent(recentOrders);
+        setBranches(b);
+        setCustomers(customerRows);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Error"));
   }, []);
@@ -123,6 +151,7 @@ export function DashboardPage() {
               <tr>
                 <th className="text-left p-3 font-bold text-brand-900">#</th>
                 <th className="text-left p-3 font-bold text-brand-900">Cliente</th>
+                <th className="text-left p-3 font-bold text-brand-900">Dirección</th>
                 <th className="text-left p-3 font-bold text-brand-900">Sucursal</th>
                 <th className="text-left p-3 font-bold text-brand-900">Total</th>
                 <th className="text-left p-3 font-bold text-brand-900">Estado</th>
@@ -132,42 +161,51 @@ export function DashboardPage() {
             <tbody>
               {recent.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-4 text-center text-slate-500">
+                  <td colSpan={7} className="p-4 text-center text-slate-500">
                     Sin pedidos recientes.
                   </td>
                 </tr>
               ) : (
-                recent.map((o: Order) => (
-                  <tr key={o.id} className="border-t border-slate-200 hover:bg-brand-50/50">
-                    <td className="p-3">{o.orderNumber}</td>
-                    <td className="p-3 font-semibold">{o.customerId}</td>
-                    <td className="p-3">{o.fulfillingBranchId ?? o.preferredBranchId ?? "—"}</td>
-                    <td className="p-3">—</td>
-                    <td className="p-3">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
-                          o.status === "CONFIRMED"
-                            ? "bg-brand-100 text-brand-700"
+                recent.map((o: Order) => {
+                  const customer = customers.find((c) => c.id === o.customerId);
+                  const branchId = o.fulfillingBranchId ?? o.preferredBranchId;
+                  const branch = branches.find((b) => b.id === branchId);
+
+                  return (
+                    <tr key={o.id} className="border-t border-slate-200 hover:bg-brand-50/50">
+                      <td className="p-3">{o.orderNumber}</td>
+                      <td className="p-3 font-semibold">{customer?.name ?? "—"}</td>
+                      <td className="p-3">
+                        {o.deliveryAddressSnapshot ?? customer?.addressText ?? "—"}
+                      </td>
+                      <td className="p-3">{branch?.shortName ?? "—"}</td>
+                      <td className="p-3">—</td>
+                      <td className="p-3">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                            o.status === "CONFIRMED"
+                              ? "bg-brand-100 text-brand-700"
+                              : o.status === "DRAFT"
+                                ? "bg-accent-50 text-accent-700"
+                                : "bg-slate-200 text-slate-700"
+                          }`}
+                        >
+                          {o.status === "CONFIRMED"
+                            ? "confirmado"
                             : o.status === "DRAFT"
-                              ? "bg-accent-50 text-accent-700"
-                              : "bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        {o.status === "CONFIRMED"
-                          ? "confirmado"
-                          : o.status === "DRAFT"
-                            ? "borrador"
-                            : o.status.toLowerCase()}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      {new Date(o.createdAt).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </td>
-                  </tr>
-                ))
+                              ? "borrador"
+                              : o.status.toLowerCase()}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        {new Date(o.createdAt).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
