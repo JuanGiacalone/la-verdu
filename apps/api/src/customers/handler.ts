@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
+import { transcribeWhatsAppAudio } from "../audio/transcribe.js";
 import type { WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { geminiTranscribe } from "../llm/gemini.js";
 import {
   mapParsedItemsToProducts,
   type ParsedOrder,
@@ -73,19 +73,15 @@ export async function handleCustomerMessage(
 
   // Inbound message is already stored by the webhook; do not insert again.
 
-  // Get text content (transcribe if audio) using Gemini single-API multimodal.
+  // Audio is transcribed once; every subsequent flow uses the existing text path.
   let messageText = text ?? "";
-  let audioBuffer: Buffer | undefined;
-  const audioMimeType = "audio/ogg";
-  if (type === "audio" && mediaId) {
+  if (type === "audio") {
+    if (!mediaId) {
+      await deps.channel.sendText(phoneE164, "No pude entender el audio. ¿Me lo podés escribir?");
+      return;
+    }
     try {
-      audioBuffer = await deps.channel.downloadMedia(mediaId);
-      messageText = await geminiTranscribe(
-        deps.llmApiKey,
-        deps.llmModel,
-        audioBuffer,
-        audioMimeType,
-      );
+      messageText = await transcribeWhatsAppAudio(deps, { waMessageId, mediaId });
     } catch {
       await deps.channel.sendText(phoneE164, "No pude entender el audio. ¿Me lo podés escribir?");
       return;
@@ -332,13 +328,7 @@ export async function handleCustomerMessage(
   const modifyingOrderId = context.modifyingOrderId as string | undefined;
   if (modifyingOrderId) {
     // Parse the modification as a new order.
-    const parsed = await parseCustomerOrderWithFallback(
-      deps,
-      phoneE164,
-      messageText,
-      audioBuffer,
-      audioMimeType,
-    );
+    const parsed = await parseCustomerOrderWithFallback(deps, phoneE164, messageText);
     if (!parsed) return;
 
     const mappedItems = await mapParsedItemsToProducts(deps.database, parsed.items);
@@ -598,8 +588,6 @@ async function parseCustomerOrderWithFallback(
   deps: CustomerDeps,
   phoneE164: string,
   messageText: string,
-  audioBuffer?: Buffer,
-  audioMimeType?: string,
 ): Promise<ParsedOrder | null> {
   try {
     return await parseCustomerOrder(
@@ -608,8 +596,6 @@ async function parseCustomerOrderWithFallback(
       deps.llmModel,
       messageText,
       deps.database,
-      audioBuffer,
-      audioMimeType,
     );
   } catch {
     await deps.channel.sendText(

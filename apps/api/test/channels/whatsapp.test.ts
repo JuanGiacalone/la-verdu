@@ -88,3 +88,54 @@ describe("WhatsApp outbound failures", () => {
     });
   });
 });
+
+describe("WhatsApp media download hardening", () => {
+  it("rejects media whose provider MIME differs from the validated inbound MIME", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        url: "https://media.test/audio",
+        mime_type: "video/mp4",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      channel().downloadMedia("media-1", {
+        expectedMimeType: "audio/ogg",
+        maxBytes: 1024,
+      }),
+    ).rejects.toMatchObject({
+      name: "WhatsAppCallError",
+      operation: "media_meta",
+      stage: "response",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops a streamed media body as soon as it exceeds the byte cap", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          url: "https://media.test/audio",
+          mime_type: "audio/ogg",
+        }),
+      })
+      .mockResolvedValueOnce(new Response(Uint8Array.from([1, 2, 3, 4])));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      channel().downloadMedia("media-1", {
+        expectedMimeType: "audio/ogg",
+        maxBytes: 3,
+      }),
+    ).rejects.toMatchObject({
+      name: "WhatsAppCallError",
+      operation: "media_download",
+      stage: "response",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

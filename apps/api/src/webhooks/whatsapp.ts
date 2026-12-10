@@ -2,6 +2,10 @@ import { Readable } from "node:stream";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
+  registerWhatsAppAudioMetadata,
+  releaseWhatsAppAudioMetadata,
+} from "../audio/transcribe.js";
+import {
   enableWhatsAppOutboundPersistence,
   parseWebhookPayload,
   verifyWebhookSignature,
@@ -23,6 +27,9 @@ export interface WebhookDeps {
     type: "text" | "audio" | "other";
     text?: string;
     mediaId?: string;
+    mimeType?: string;
+    durationSeconds?: number;
+    fileSizeBytes?: number;
     contactName?: string;
     isStaff: boolean;
   }) => Promise<void>;
@@ -190,7 +197,14 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
         .limit(1);
       const senderIsStaff = staffCheck.length > 0;
 
-      // Process the message.
+      // Process the message with short-lived provider metadata for audio validation.
+      if (msg.type === "audio" && msg.mediaId) {
+        registerWhatsAppAudioMetadata(msg.waMessageId, {
+          mimeType: msg.mimeType,
+          durationSeconds: msg.durationSeconds,
+          fileSizeBytes: msg.fileSizeBytes,
+        });
+      }
       try {
         await deps.onMessage({
           phoneE164: msg.from,
@@ -198,6 +212,9 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
           type: msg.type,
           text: msg.text,
           mediaId: msg.mediaId,
+          mimeType: msg.mimeType,
+          durationSeconds: msg.durationSeconds,
+          fileSizeBytes: msg.fileSizeBytes,
           contactName: msg.contactName,
           isStaff: senderIsStaff,
         });
@@ -228,6 +245,8 @@ export function registerWhatsAppWebhook(app: FastifyInstance, deps: WebhookDeps)
             }).catch(() => {});
           }
         }
+      } finally {
+        releaseWhatsAppAudioMetadata(msg.waMessageId);
       }
     }
   });

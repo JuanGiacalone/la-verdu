@@ -86,6 +86,76 @@ function providerMessageId(operation: string, data: unknown): string {
   return typeof id === "string" ? id : "";
 }
 
+function normalizeMediaMimeType(mimeType: string): string {
+  return (mimeType.split(";", 1)[0] ?? "").trim().toLowerCase();
+}
+
+async function readMediaBody(
+  response: Awaited<ReturnType<typeof fetch>>,
+  maxBytes: number | undefined,
+): Promise<Buffer> {
+  try {
+    const contentLength = Number(response.headers?.get("content-length"));
+    if (maxBytes !== undefined && Number.isFinite(contentLength) && contentLength > maxBytes) {
+      throw new WhatsAppCallError(
+        "media_download",
+        "response",
+        "WhatsApp media exceeded the byte limit",
+        { status: response.status },
+      );
+    }
+
+    if (maxBytes === undefined || !response.body) {
+      const buffer = await response.arrayBuffer();
+      if (!(buffer instanceof ArrayBuffer)) {
+        throw new WhatsAppCallError(
+          "media_download",
+          "parse",
+          "WhatsApp returned an unexpected media body",
+        );
+      }
+      if (maxBytes !== undefined && buffer.byteLength > maxBytes) {
+        throw new WhatsAppCallError(
+          "media_download",
+          "response",
+          "WhatsApp media exceeded the byte limit",
+          { status: response.status },
+        );
+      }
+      return Buffer.from(buffer);
+    }
+
+    const reader = response.body.getReader();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new WhatsAppCallError(
+          "media_download",
+          "response",
+          "WhatsApp media exceeded the byte limit",
+          { status: response.status },
+        );
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks, total);
+  } catch (cause) {
+    if (cause instanceof WhatsAppCallError) throw cause;
+    throw new WhatsAppCallError(
+      "media_download",
+      "response",
+      "WhatsApp media body could not be read",
+      { cause, status: response.status },
+    );
+  }
+}
+
 const outboundPersistence = new WeakMap<WhatsAppChannel, Database>();
 
 /** Connects the shared channel to conversation storage without changing sender call sites. */
@@ -134,6 +204,9 @@ export interface WhatsAppInboundMessage {
   readonly type: "text" | "audio" | "other";
   readonly text?: string;
   readonly mediaId?: string;
+  readonly mimeType?: string;
+  readonly durationSeconds?: number;
+  readonly fileSizeBytes?: number;
   readonly timestamp: number;
   readonly contactName?: string;
 }
@@ -141,6 +214,12 @@ export interface WhatsAppInboundMessage {
 export interface WhatsAppInboundEvent {
   readonly phoneNumberId: string;
   readonly messages: readonly WhatsAppInboundMessage[];
+}
+
+export interface WhatsAppMediaDownloadOptions {
+  readonly signal?: AbortSignal;
+  readonly maxBytes?: number;
+  readonly expectedMimeType?: string;
 }
 
 export interface WhatsAppChannel {
@@ -154,7 +233,7 @@ export interface WhatsAppChannel {
     components?: unknown[],
   ): Promise<string>;
   /** Download media by id. Returns the raw bytes. */
-  downloadMedia(mediaId: string): Promise<Buffer>;
+  downloadMedia(mediaId: string, options?: WhatsAppMediaDownloadOptions): Promise<Buffer>;
 }
 
 export interface WhatsAppChannelConfig {
@@ -193,6 +272,12 @@ export function verifyWebhookSignature(
  * Parses a WhatsApp Cloud API webhook payload into a structured event.
  * Returns null if the payload is not a messages event.
  */
+function numericMediaMetadata(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export function parseWebhookPayload(payload: unknown): WhatsAppInboundEvent | null {
   if (typeof payload !== "object" || payload === null) return null;
   const body = payload as Record<string, unknown>;
@@ -238,6 +323,9 @@ export function parseWebhookPayload(payload: unknown): WhatsAppInboundEvent | nu
 
         let text: string | undefined;
         let mediaId: string | undefined;
+        let mimeType: string | undefined;
+        let durationSeconds: number | undefined;
+        let fileSizeBytes: number | undefined;
 
         if (type === "text") {
           const textObj = msg.text as Record<string, unknown> | undefined;
@@ -245,6 +333,9 @@ export function parseWebhookPayload(payload: unknown): WhatsAppInboundEvent | nu
         } else if (type === "audio") {
           const audioObj = msg.audio as Record<string, unknown> | undefined;
           mediaId = audioObj ? String(audioObj.id ?? "") : undefined;
+          mimeType = audioObj ? String(audioObj.mime_type ?? "") : undefined;
+          durationSeconds = numericMediaMetadata(audioObj?.duration);
+          fileSizeBytes = numericMediaMetadata(audioObj?.file_size);
         }
 
         messages.push({
@@ -253,6 +344,9 @@ export function parseWebhookPayload(payload: unknown): WhatsAppInboundEvent | nu
           type,
           text,
           mediaId,
+          mimeType,
+          durationSeconds,
+          fileSizeBytes,
           timestamp,
           contactName: contactMap.get(from),
         });
@@ -345,13 +439,14 @@ export function createWhatsAppChannel(config: WhatsAppChannelConfig): WhatsAppCh
       return providerMessageId("sendTemplate", data);
     },
 
-    async downloadMedia(mediaId) {
+    async downloadMedia(mediaId, options) {
       // First get the media URL.
       const metaResponse = await whatsappRequest(
         "media_meta",
         `https://graph.facebook.com/${config.apiVersion}/${mediaId}`,
         {
           headers: { authorization: `Bearer ${config.accessToken}` },
+          signal: options?.signal,
         },
       );
       if (!metaResponse.ok) {
@@ -371,6 +466,33 @@ export function createWhatsAppChannel(config: WhatsAppChannelConfig): WhatsAppCh
           "WhatsApp returned an unexpected payload",
         );
       }
+      const providerMimeType = (meta as { mime_type?: unknown }).mime_type;
+      if (
+        options?.expectedMimeType &&
+        typeof providerMimeType === "string" &&
+        normalizeMediaMimeType(providerMimeType) !==
+          normalizeMediaMimeType(options.expectedMimeType)
+      ) {
+        throw new WhatsAppCallError(
+          "media_meta",
+          "response",
+          "WhatsApp media MIME type did not match the inbound audio",
+          { status: metaResponse.status },
+        );
+      }
+      const declaredSize = Number((meta as { file_size?: unknown }).file_size);
+      if (
+        options?.maxBytes !== undefined &&
+        Number.isFinite(declaredSize) &&
+        declaredSize > options.maxBytes
+      ) {
+        throw new WhatsAppCallError(
+          "media_download",
+          "response",
+          "WhatsApp media exceeded the byte limit",
+        );
+      }
+
       const mediaUrl = (meta as { url?: unknown }).url;
       if (typeof mediaUrl !== "string" || !mediaUrl) {
         throw new Error("WhatsApp media URL missing");
@@ -378,6 +500,7 @@ export function createWhatsAppChannel(config: WhatsAppChannelConfig): WhatsAppCh
 
       const mediaResponse = await whatsappRequest("media_download", mediaUrl, {
         headers: { authorization: `Bearer ${config.accessToken}` },
+        signal: options?.signal,
       });
       if (!mediaResponse.ok) {
         await whatsappErrorBody("media_download", mediaResponse);
@@ -388,28 +511,7 @@ export function createWhatsAppChannel(config: WhatsAppChannelConfig): WhatsAppCh
           { status: mediaResponse.status },
         );
       }
-      let buffer: ArrayBuffer;
-      try {
-        buffer = await mediaResponse.arrayBuffer();
-      } catch (cause) {
-        throw new WhatsAppCallError(
-          "media_download",
-          "response",
-          "WhatsApp media body could not be read",
-          {
-            cause,
-            status: mediaResponse.status,
-          },
-        );
-      }
-      if (!(buffer instanceof ArrayBuffer)) {
-        throw new WhatsAppCallError(
-          "media_download",
-          "parse",
-          "WhatsApp returned an unexpected media body",
-        );
-      }
-      return Buffer.from(buffer);
+      return readMediaBody(mediaResponse, options?.maxBytes);
     },
   };
   return channel;
