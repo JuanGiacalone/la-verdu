@@ -202,12 +202,58 @@ export async function handleCustomerMessage(
           status: schema.order.status,
           version: schema.order.version,
           fulfillingBranchId: schema.order.fulfillingBranchId,
+          preferredBranchId: schema.order.preferredBranchId,
         })
         .from(schema.order)
         .where(eq(schema.order.id, pendingOrderId))
         .limit(1);
-      const preStatus = preRows[0]?.status;
+      const preOrder = preRows[0];
+      const preStatus = preOrder?.status;
       const wasDraft = preStatus === "DRAFT";
+
+      if (wasDraft && preOrder) {
+        const storedItems = await deps.database
+          .select()
+          .from(schema.orderItem)
+          .where(eq(schema.orderItem.orderId, pendingOrderId));
+        const targetBranchId = preOrder.fulfillingBranchId ?? preOrder.preferredBranchId ?? "";
+        const validation = await validateOrder(
+          deps.database,
+          targetBranchId,
+          storedItems.map((item) => ({
+            productId: item.productId,
+            quantity: Number(item.quantity),
+            unit: item.unit,
+          })),
+        );
+
+        if (!validation.valid || validation.derived) {
+          const affectedProducts = await getProductNames(
+            deps.database,
+            validation.unavailableItems as string[],
+          );
+          const affectedNames = affectedProducts.join(", ");
+
+          if (validation.derived && validation.derivedBranchId) {
+            const derivedBranches = await deps.database
+              .select()
+              .from(schema.branch)
+              .where(eq(schema.branch.id, validation.derivedBranchId))
+              .limit(1);
+            const derivedBranchName = derivedBranches[0]?.fullName ?? "otra sucursal";
+            await deps.channel.sendText(
+              phoneE164,
+              `Ya no hay disponibilidad de: ${affectedNames} en la sucursal original. Tu pedido sigue sin confirmar. Si querés, podés elegir prepararlo en ${derivedBranchName}; también podés quitar o cambiar esos productos, o cancelar el pedido.`,
+            );
+          } else {
+            await deps.channel.sendText(
+              phoneE164,
+              `Ya no hay disponibilidad de: ${affectedNames}. Tu pedido sigue sin confirmar. Podés quitar o cambiar esos productos, o responder "cancelar" para cancelar el pedido.`,
+            );
+          }
+          return;
+        }
+      }
 
       const orderNumber = await confirmOrder(deps.database, pendingOrderId);
 

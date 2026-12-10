@@ -231,6 +231,150 @@ describe.skipIf(!testDatabaseUrl)("Customer order confirmation (integration)", (
     expect(sentText).not.toContain("2 unit Pepino");
   });
 
+  it.each([
+    {
+      availability: "UNAVAILABLE" as const,
+      phone: "+5491100000996",
+      productName: "Frutilla",
+    },
+    {
+      availability: "PENDING_CHECK" as const,
+      phone: "+5491100000995",
+      productName: "Morron rojo",
+    },
+  ])(
+    "keeps the draft and pending context when an item becomes $availability before confirmation",
+    async ({ availability, phone: confirmationPhone, productName }) => {
+      const product = expectRow(
+        await handle.db
+          .insert(schema.product)
+          .values({ officialName: productName, unit: "KG", active: true })
+          .returning(),
+        "confirmation product",
+      );
+      const customer = expectRow(
+        await handle.db
+          .insert(schema.customer)
+          .values({
+            phoneE164: confirmationPhone,
+            name: "Cliente Revalidación",
+            usualFulfillment: "PICKUP",
+            preferredBranchId: branchId,
+            consentAt: new Date(),
+          })
+          .returning(),
+        "confirmation customer",
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    items: [{ productName, quantity: 1, unit: "KG" }],
+                    fulfillment: "PICKUP",
+                    pickupTime: "18:00",
+                    deliveryAddress: null,
+                    notes: null,
+                  }),
+                },
+              },
+            ],
+          }),
+          text: async () => "",
+        })),
+      );
+      const deps = {
+        database: handle.db,
+        channel: channel as unknown as Parameters<typeof handleCustomerMessage>[0]["channel"],
+        stt: stt as unknown as Parameters<typeof handleCustomerMessage>[0]["stt"],
+        llmBaseUrl: config.llmBaseUrl,
+        llmApiKey: config.llmApiKey,
+        llmModel: config.llmModel,
+      };
+
+      await handleCustomerMessage(
+        deps,
+        confirmationPhone,
+        `wa-revalidation-draft-${availability}`,
+        "text",
+        `quiero 1 kg de ${productName}`,
+        undefined,
+      );
+
+      const draft = expectRow(
+        await handle.db.select().from(schema.order).where(eq(schema.order.customerId, customer.id)),
+        "draft order",
+      );
+      expect(draft.status).toBe("DRAFT");
+      const contextBefore = expectRow(
+        await handle.db
+          .select()
+          .from(schema.conversation)
+          .where(eq(schema.conversation.phoneE164, confirmationPhone)),
+        "draft conversation",
+      );
+      expect(contextBefore.contextJson).toMatchObject({
+        pendingOrderId: draft.id,
+        pendingConfirmation: true,
+      });
+
+      const today = new Date().toISOString().split("T")[0] ?? "";
+      await handle.db.insert(schema.branchProductDay).values({
+        branchId,
+        productId: product.id,
+        businessDate: today,
+        availability,
+      });
+      channel.sendText.mockClear();
+
+      await handleCustomerMessage(
+        deps,
+        confirmationPhone,
+        `wa-revalidation-confirm-${availability}`,
+        "text",
+        "sí",
+        undefined,
+      );
+
+      const orderAfter = expectRow(
+        await handle.db.select().from(schema.order).where(eq(schema.order.id, draft.id)),
+        "revalidated order",
+      );
+      expect(orderAfter.status).toBe("DRAFT");
+      expect(orderAfter.confirmedAt).toBeNull();
+      const contextAfter = expectRow(
+        await handle.db
+          .select()
+          .from(schema.conversation)
+          .where(eq(schema.conversation.phoneE164, confirmationPhone)),
+        "revalidated conversation",
+      );
+      expect(contextAfter.contextJson).toEqual(contextBefore.contextJson);
+      expect(contextAfter.contextJson).toMatchObject({
+        pendingOrderId: draft.id,
+        pendingConfirmation: true,
+      });
+      const customerAfter = expectRow(
+        await handle.db.select().from(schema.customer).where(eq(schema.customer.id, customer.id)),
+        "revalidated customer",
+      );
+      expect(customerAfter.orderCount).toBe(0);
+      expect(
+        await handle.db.select().from(schema.printJob).where(eq(schema.printJob.orderId, draft.id)),
+      ).toEqual([]);
+      expect(channel.sendText).toHaveBeenCalledTimes(1);
+      const message = String(channel.sendText.mock.calls[0]?.[1] ?? "");
+      expect(message).toContain(productName);
+      expect(message).toMatch(/quitar o cambiar/i);
+      expect(message).toMatch(/cancelar/i);
+    },
+  );
+
   it("uses descriptive branch labels when an order is derived", async () => {
     const derivedBranch = expectRow(
       await handle.db
