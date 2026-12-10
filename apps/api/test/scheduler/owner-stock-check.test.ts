@@ -187,4 +187,53 @@ describe("runOwnerStockCheck", () => {
     expect(JSON.stringify(recordFailure.mock.calls)).not.toContain("5491100000001");
     expect(JSON.stringify(recordFailure.mock.calls)).not.toContain("Frutilla");
   });
+
+  it("uses a template at the exact 24-hour boundary (S5)", async () => {
+    const store = makeStore({
+      listBranches: vi.fn(async () => [
+        { id: "branch-1", fullName: "La Verdu Centro", timezone: "America/Argentina/Buenos_Aires" },
+      ]),
+      listOwners: vi.fn(async () => [{ id: "owner-1", phoneE164: "+5491100000001" }]),
+      getLastInboundAt: vi.fn(async () => new Date(NOW.getTime() - 24 * 60 * 60 * 1000)),
+    });
+    const channel = makeChannel();
+
+    await runOwnerStockCheck({ store, channel, now: NOW, templateName: "owner_stock_check" });
+
+    expect(channel.sendText).not.toHaveBeenCalled();
+    expect(channel.sendTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it("suppresses only the matching owner's dedupe key (S5)", async () => {
+    const store = makeStore({
+      listBranches: vi.fn(async () => [
+        { id: "branch-1", fullName: "La Verdu Centro", timezone: "America/Argentina/Buenos_Aires" },
+      ]),
+      listOwners: vi.fn(async () => [
+        { id: "owner-1", phoneE164: "+5491100000001" },
+        { id: "owner-2", phoneE164: "+5491100000002" },
+      ]),
+      wasSent: vi.fn(
+        async (key: string) =>
+          key === ownerStockCheckDedupeKey("2026-01-01", "branch-1", "+5491100000001"),
+      ),
+    });
+    const channel = makeChannel();
+
+    const result = await runOwnerStockCheck({
+      store,
+      channel,
+      now: NOW,
+      templateName: "owner_stock_check",
+    });
+
+    expect(result).toEqual({ branchesChecked: 1, sent: 1, duplicatesSkipped: 1, failed: 0 });
+    expect(channel.sendTemplate).toHaveBeenCalledTimes(1);
+    expect(channel.sendTemplate).toHaveBeenCalledWith(
+      "+5491100000002",
+      "owner_stock_check",
+      "es_AR",
+      expect.anything(),
+    );
+  });
 });
