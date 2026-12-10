@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   getBusiness,
   getPrinterDefaults,
@@ -8,7 +9,10 @@ import {
   updateBusiness,
 } from "../api/endpoints.js";
 import type { Branch, Business, OpsStatus, PrinterDefaults } from "../api/types.js";
+import { BranchesPage } from "./BranchesPage.js";
+import { type ConfigTab, parseConfigTab } from "./configTabs.js";
 import { deriveEffectivePrinterTarget } from "./printerConfig.js";
+import { StaffPage } from "./StaffPage.js";
 
 interface PrinterFormState {
   address: string;
@@ -20,7 +24,7 @@ function printerFormForBranch(branch: Branch, defaults: PrinterDefaults): Printe
   return { address: effective.address, port: effective.port?.toString() ?? "" };
 }
 
-export function ConfigPage() {
+function GeneralConfigPanel() {
   const [ops, setOps] = useState<OpsStatus | null>(null);
   const [business, setBusiness] = useState<Business | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -150,7 +154,7 @@ export function ConfigPage() {
   if (!ops) return <div>Cargando…</div>;
 
   return (
-    <div className="space-y-6">
+    <>
       <section className="bg-white border rounded p-4 space-y-4">
         <h2 className="text-lg font-semibold">Configuración del negocio</h2>
         <p className="text-sm text-slate-500">
@@ -389,6 +393,45 @@ export function ConfigPage() {
         Rotación de tokens y estado de proveedores (LLM, STT, WhatsApp) se gestionan por variables
         de entorno del servidor.
       </p>
+    </>
+  );
+}
+
+const CONFIG_TABS: ReadonlyArray<{ id: ConfigTab; label: string; to: string }> = [
+  { id: "general", label: "General", to: "/config" },
+  { id: "branches", label: "Sucursales", to: "/config?tab=branches" },
+  { id: "staff", label: "Personal", to: "/config?tab=staff" },
+];
+
+export function ConfigPage() {
+  const [searchParams] = useSearchParams();
+  const tab = parseConfigTab(searchParams.get("tab"));
+
+  return (
+    <div className="space-y-6">
+      <nav className="flex flex-wrap gap-2" aria-label="Secciones de configuración">
+        {CONFIG_TABS.map((item) => (
+          <Link
+            key={item.id}
+            to={item.to}
+            aria-current={tab === item.id ? "page" : undefined}
+            className={`rounded-full border px-3 py-1.5 text-sm font-medium ${
+              tab === item.id
+                ? "border-brand-700 bg-brand-700 text-white"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+      {tab === "branches" ? (
+        <BranchesPage />
+      ) : tab === "staff" ? (
+        <StaffPage />
+      ) : (
+        <GeneralConfigPanel />
+      )}
     </div>
   );
 }

@@ -4,7 +4,6 @@ import { Layout } from "./components/Layout.js";
 import { AlertsPage } from "./pages/AlertsPage.js";
 import { AuditPage } from "./pages/AuditPage.js";
 import { AvailabilityPage } from "./pages/AvailabilityPage.js";
-import { BranchesPage } from "./pages/BranchesPage.js";
 import { CatalogPage } from "./pages/CatalogPage.js";
 import { ConfigPage } from "./pages/ConfigPage.js";
 import { ConversationsPage } from "./pages/ConversationsPage.js";
@@ -13,7 +12,6 @@ import { DashboardPage } from "./pages/DashboardPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
 import { OrdersPage } from "./pages/OrdersPage.js";
 import { PrintingPage } from "./pages/PrintingPage.js";
-import { StaffPage } from "./pages/StaffPage.js";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -37,8 +35,8 @@ export function App() {
           >
             <Route path="/" element={<DashboardPage />} />
             <Route path="/catalog" element={<CatalogPage />} />
-            <Route path="/branches" element={<BranchesPage />} />
-            <Route path="/staff" element={<StaffPage />} />
+            <Route path="/branches" element={<Navigate to="/config?tab=branches" replace />} />
+            <Route path="/staff" element={<Navigate to="/config?tab=staff" replace />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/availability" element={<AvailabilityPage />} />
             <Route path="/conversations" element={<ConversationsPage />} />

@@ -7,8 +7,6 @@ import { TomatoMark } from "./TomatoMark.js";
 const nav = [
   { to: "/", label: "Inicio" },
   { to: "/catalog", label: "Catálogo" },
-  { to: "/branches", label: "Sucursales" },
-  { to: "/staff", label: "Personal" },
   { to: "/orders", label: "Pedidos" },
   { to: "/availability", label: "Disponibilidad y precios" },
   { to: "/conversations", label: "Conversaciones" },
