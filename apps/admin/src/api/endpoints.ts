@@ -9,6 +9,7 @@ import type {
   Order,
   OrderSummary,
   PaymentMethod,
+  PrinterDefaults,
   PrintJob,
   Product,
   Staff,
@@ -17,9 +18,10 @@ import type {
 // Branches
 export const listBranches = () => apiFetch<Branch[]>("/admin/branches");
 export const getBranch = (id: string) => apiFetch<Branch>(`/admin/branches/${id}`);
+export const getPrinterDefaults = () => apiFetch<PrinterDefaults>("/admin/printer-defaults");
 export const createBranch = (b: Partial<Branch>) =>
   apiFetch<Branch>("/admin/branches", { method: "POST", body: JSON.stringify(b) });
-export const updateBranch = (id: string, b: Partial<Branch>) =>
+export const updateBranch = (id: string, b: Partial<Branch> & { printerPort?: number }) =>
   apiFetch<Branch>(`/admin/branches/${id}`, { method: "PUT", body: JSON.stringify(b) });
 export const deleteBranch = (id: string) =>
   apiFetch<{ ok: boolean }>(`/admin/branches/${id}`, { method: "DELETE" });

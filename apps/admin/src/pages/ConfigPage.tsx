@@ -1,6 +1,24 @@
 import { useEffect, useState } from "react";
-import { getBusiness, listOpsStatus, updateBusiness } from "../api/endpoints.js";
-import type { Business, OpsStatus } from "../api/types.js";
+import {
+  getBusiness,
+  getPrinterDefaults,
+  listBranches,
+  listOpsStatus,
+  updateBranch,
+  updateBusiness,
+} from "../api/endpoints.js";
+import type { Branch, Business, OpsStatus, PrinterDefaults } from "../api/types.js";
+import { deriveEffectivePrinterTarget } from "./printerConfig.js";
+
+interface PrinterFormState {
+  address: string;
+  port: string;
+}
+
+function printerFormForBranch(branch: Branch, defaults: PrinterDefaults): PrinterFormState {
+  const effective = deriveEffectivePrinterTarget(branch.printerAddress, defaults);
+  return { address: effective.address, port: effective.port?.toString() ?? "" };
+}
 
 export function ConfigPage() {
   const [ops, setOps] = useState<OpsStatus | null>(null);
@@ -8,6 +26,12 @@ export function ConfigPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [printerDefaults, setPrinterDefaults] = useState<PrinterDefaults | null>(null);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [printerForms, setPrinterForms] = useState<Record<string, PrinterFormState>>({});
+  const [printerError, setPrinterError] = useState<string | null>(null);
+  const [savingPrinter, setSavingPrinter] = useState<string | null>(null);
+  const [savedPrinter, setSavedPrinter] = useState<string | null>(null);
 
   // Form state
   const [name, setName] = useState("");
@@ -32,6 +56,19 @@ export function ConfigPage() {
       .catch(() => {
         // No business configured yet; leave form empty
       });
+    Promise.all([getPrinterDefaults(), listBranches()])
+      .then(([defaults, branchList]) => {
+        setPrinterDefaults(defaults);
+        setBranches(branchList);
+        setPrinterForms(
+          Object.fromEntries(
+            branchList.map(
+              (branch) => [branch.id, printerFormForBranch(branch, defaults)] as const,
+            ),
+          ),
+        );
+      })
+      .catch((e) => setPrinterError(e instanceof Error ? e.message : "Error"));
   }, []);
 
   const handleSaveBusiness = async (e: React.FormEvent) => {
@@ -54,6 +91,60 @@ export function ConfigPage() {
       setSaving(false);
     }
   };
+
+  function applyUpdatedPrinterBranch(updated: Branch) {
+    if (!printerDefaults) return;
+    setBranches((current) =>
+      current.map((branch) => (branch.id === updated.id ? updated : branch)),
+    );
+    setPrinterForms((current) => ({
+      ...current,
+      [updated.id]: printerFormForBranch(updated, printerDefaults),
+    }));
+  }
+
+  async function handleSavePrinter(e: React.FormEvent, branch: Branch) {
+    e.preventDefault();
+    const form = printerForms[branch.id];
+    if (!form || !printerDefaults) return;
+    setSavingPrinter(branch.id);
+    setSavedPrinter(null);
+    setPrinterError(null);
+    try {
+      const address = form.address.trim();
+      const isUsb = address.toLowerCase() === "usb";
+      const updated = await updateBranch(branch.id, {
+        printerAddress: address,
+        ...(isUsb ? {} : { printerPort: Number(form.port) }),
+      });
+      applyUpdatedPrinterBranch(updated);
+      setSavedPrinter(branch.id);
+    } catch (err) {
+      setPrinterError(err instanceof Error ? err.message : "Error al guardar la impresora");
+    } finally {
+      setSavingPrinter(null);
+    }
+  }
+
+  async function handleClearPrinter(branch: Branch) {
+    if (!printerDefaults) return;
+    setSavingPrinter(branch.id);
+    setSavedPrinter(null);
+    setPrinterError(null);
+    try {
+      const updated = await updateBranch(branch.id, { printerAddress: null });
+      applyUpdatedPrinterBranch(updated);
+      setSavedPrinter(branch.id);
+    } catch (err) {
+      setPrinterError(err instanceof Error ? err.message : "Error al limpiar el override");
+    } finally {
+      setSavingPrinter(null);
+    }
+  }
+
+  const defaultPrinter = printerDefaults
+    ? deriveEffectivePrinterTarget(null, printerDefaults)
+    : null;
 
   if (error) return <div className="text-red-600">{error}</div>;
   if (!ops) return <div>Cargando…</div>;
@@ -128,6 +219,141 @@ export function ConfigPage() {
             )}
           </div>
         </form>
+      </section>
+
+      <section className="bg-white border rounded p-4 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold">Impresoras por sucursal</h2>
+          <p className="text-sm text-slate-500">
+            Cada sucursal usa el destino de .env hasta que se guarda un override. Podés usar una
+            dirección TCP o usb; limpiar el override restaura el valor predeterminado.
+          </p>
+        </div>
+        {printerError && <div className="text-red-600 text-sm">{printerError}</div>}
+        {defaultPrinter && printerDefaults ? (
+          <>
+            <div className="rounded bg-slate-50 border p-3 text-sm space-y-1">
+              <h3 className="font-medium">Predeterminada de la app principal</h3>
+              <p>
+                Dirección: <code>{defaultPrinter.address}</code> · Puerto:{" "}
+                {defaultPrinter.port ?? "—"}
+              </p>
+              <p>
+                Destino: <code>{defaultPrinter.target}</code>
+              </p>
+              <p className="text-slate-600">
+                Origen: <strong>.env</strong>
+              </p>
+            </div>
+            <div className="overflow-x-auto border rounded">
+              <table className="w-full text-sm bg-white">
+                <thead className="bg-slate-100">
+                  <tr>
+                    <th className="text-left p-2">Sucursal</th>
+                    <th className="text-left p-2">Destino efectivo</th>
+                    <th className="text-left p-2">Origen</th>
+                    <th className="text-left p-2">Dirección</th>
+                    <th className="text-left p-2">Puerto</th>
+                    <th className="text-left p-2">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {branches.map((branch) => {
+                    const effective = deriveEffectivePrinterTarget(
+                      branch.printerAddress,
+                      printerDefaults,
+                    );
+                    const form = printerForms[branch.id] ?? { address: "", port: "" };
+                    const formId = `printer-config-${branch.id}`;
+                    const isUsb = form.address.trim().toLowerCase() === "usb";
+                    return (
+                      <tr key={branch.id} className="border-t align-top">
+                        <td className="p-2 font-medium">{branch.shortName}</td>
+                        <td className="p-2">
+                          <code>{effective.target}</code>
+                        </td>
+                        <td className="p-2">{effective.source}</td>
+                        <td className="p-2">
+                          <input
+                            form={formId}
+                            aria-label={`Dirección de impresora para ${branch.shortName}`}
+                            className="w-48 border rounded p-2"
+                            placeholder="host o usb"
+                            value={form.address}
+                            onChange={(e) => {
+                              setSavedPrinter(null);
+                              setPrinterForms((current) => ({
+                                ...current,
+                                [branch.id]: { ...form, address: e.target.value },
+                              }));
+                            }}
+                            required
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            form={formId}
+                            aria-label={`Puerto de impresora para ${branch.shortName}`}
+                            className="w-24 border rounded p-2 disabled:bg-slate-100"
+                            type="number"
+                            min={1}
+                            max={65535}
+                            placeholder="9100"
+                            value={form.port}
+                            onChange={(e) => {
+                              setSavedPrinter(null);
+                              setPrinterForms((current) => ({
+                                ...current,
+                                [branch.id]: { ...form, port: e.target.value },
+                              }));
+                            }}
+                            disabled={isUsb}
+                            required={!isUsb}
+                          />
+                        </td>
+                        <td className="p-2">
+                          <form
+                            id={formId}
+                            onSubmit={(e) => handleSavePrinter(e, branch)}
+                            className="flex items-center gap-2"
+                          >
+                            <button
+                              type="submit"
+                              disabled={savingPrinter !== null}
+                              className="text-xs px-2 py-1 rounded-md border border-slate-300 bg-brand-700 hover:bg-brand-900 text-white font-medium disabled:opacity-50"
+                            >
+                              {savingPrinter === branch.id ? "Guardando…" : "Guardar"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!branch.printerAddress || savingPrinter !== null}
+                              onClick={() => handleClearPrinter(branch)}
+                              className="text-xs px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-brand-700 font-medium disabled:opacity-50"
+                            >
+                              Limpiar override
+                            </button>
+                            {savedPrinter === branch.id && (
+                              <span className="text-green-600 text-xs">Guardado</span>
+                            )}
+                          </form>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {branches.length === 0 && (
+                    <tr className="border-t">
+                      <td colSpan={6} className="p-4 text-center text-slate-500">
+                        No hay sucursales configuradas.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          !printerError && <p className="text-sm text-slate-500">Cargando impresoras…</p>
+        )}
       </section>
 
       <section>

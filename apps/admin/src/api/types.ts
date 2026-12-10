@@ -15,6 +15,11 @@ export interface Branch {
   updatedAt: string;
 }
 
+export interface PrinterDefaults {
+  printerAddress: string;
+  printerPort: number | null;
+}
+
 export interface Staff {
   id: string;
   phoneE164: string;
