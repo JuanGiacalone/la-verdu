@@ -83,7 +83,9 @@ Formato de respuesta (JSON):
 Reglas:
 - "un kilo", "1 kg", "un kilo y medio" → quantity en kg (1, 1.5).
 - "medio kilo" → 0.5.
-- "una unidad", "2 unidades", "un atado" → quantity en unidades.
+- "una unidad", "2 unidades" → unit "UNIT".
+- Productos contables sin peso: "un tomate" -> quantity 1, unit "UNIT"; "dos pepinos" -> quantity 2, unit "UNIT". No los conviertas a kg.
+- "un atado" -> unit "BUNCH".
 - "una docena" → 12 unidades.
 - Si no se especifica cantidad, asumí 1.
 - Si el cliente dice "retiro" o "paso a buscar" → fulfillment PICKUP.

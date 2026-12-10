@@ -40,6 +40,30 @@ afterEach(() => {
 });
 
 describe("parseCustomerOrder", () => {
+  it("instructs the model to treat countable products as units", async () => {
+    const { database } = createParserDatabase([{ officialName: "Pepino", unit: "UNIT" }], null);
+    const fetchMock = successfulFetch({
+      items: [{ productName: "Pepino", quantity: 2, unit: "UNIT" }],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await parseCustomerOrder(
+      "http://llm.test",
+      "",
+      "model-test",
+      "dos pepinos",
+      database,
+    );
+
+    expect(result.items).toEqual([{ productName: "Pepino", quantity: 2, unit: "UNIT" }]);
+    const request = fetchMock.mock.calls[0]?.[1] as { body: string };
+    const prompt = (JSON.parse(request.body) as { messages: Array<{ content: string }> })
+      .messages[0]?.content;
+    expect(prompt).toContain('"un tomate" -> quantity 1, unit "UNIT"');
+    expect(prompt).toContain('"dos pepinos" -> quantity 2, unit "UNIT"');
+    expect(prompt).toContain('"un atado" -> unit "BUNCH"');
+  });
+
   it("includes bounded business guidance while preserving catalog and current-message behavior", async () => {
     const guidance = "Usá ejemplos revisados y confirmá siempre la cantidad.";
     const { database, diagnosticValues } = createParserDatabase(

@@ -334,6 +334,12 @@ export async function findLatestOrder(db: Database, customerId: string): Promise
   return rows[0]?.id ?? null;
 }
 
+const ORDER_UNIT_LABELS: Record<(typeof schema.productUnit.enumValues)[number], string> = {
+  KG: "kg",
+  UNIT: "u",
+  BUNCH: "atado",
+};
+
 /**
  * Formats an order summary for confirmation (M-07, M-09).
  */
@@ -357,7 +363,7 @@ export async function formatOrderSummary(db: Database, orderId: string): Promise
     const name = product?.officialName ?? item.productId;
     const qty = Number(item.quantity);
     const qtyStr = qty === 0.5 ? "1/2" : qty === 0.25 ? "1/4" : qty === 0.75 ? "3/4" : String(qty);
-    return `${qtyStr} ${item.unit.toLowerCase()} ${name}`;
+    return `${qtyStr} ${ORDER_UNIT_LABELS[item.unit]} ${name}`;
   });
 
   const fulfillment =

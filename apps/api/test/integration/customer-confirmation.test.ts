@@ -146,6 +146,9 @@ describe.skipIf(!testDatabaseUrl)("Customer order confirmation (integration)", (
     const lastCall = channel.sendText.mock.calls[channel.sendText.mock.calls.length - 1];
     const sentText = String(lastCall?.[1] ?? "");
     expect(sentText).toMatch(/¿Está todo bien\?|resumen|confirm/i);
+    expect(sentText).toContain("2 kg Tomate perita");
+    expect(sentText).toContain("1 u Lechuga crespa");
+    expect(sentText).not.toContain("1 unit Lechuga crespa");
 
     // There should be a DRAFT order, not a CONFIRMED one.
     const orders = await handle.db
@@ -168,6 +171,62 @@ describe.skipIf(!testDatabaseUrl)("Customer order confirmation (integration)", (
       .where(eq(schema.order.customerId, customerId));
     expect(ordersAfter.length).toBe(1);
     expect(ordersAfter[0]?.status).toBe("CONFIRMED");
+  });
+
+  it("renders countable products as units in the customer summary", async () => {
+    await handle.db.insert(schema.product).values({
+      officialName: "Pepino",
+      unit: "UNIT",
+      active: true,
+    });
+    const unitPhone = "+5491100000997";
+    await handle.db.insert(schema.customer).values({
+      phoneE164: unitPhone,
+      name: "Cliente Unidades",
+      usualFulfillment: "PICKUP",
+      preferredBranchId: branchId,
+      consentAt: new Date(),
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  items: [{ productName: "Pepino", quantity: 2, unit: "UNIT" }],
+                  fulfillment: "PICKUP",
+                  pickupTime: "18:00",
+                  deliveryAddress: null,
+                  notes: null,
+                }),
+              },
+            },
+          ],
+        }),
+        text: async () => "",
+      })),
+    );
+    const deps = {
+      database: handle.db,
+      channel: channel as unknown as Parameters<typeof handleCustomerMessage>[0]["channel"],
+      stt: stt as unknown as Parameters<typeof handleCustomerMessage>[0]["stt"],
+      llmBaseUrl: config.llmBaseUrl,
+      llmApiKey: config.llmApiKey,
+      llmModel: config.llmModel,
+    };
+
+    channel.sendText.mockClear();
+    await handleCustomerMessage(deps, unitPhone, "wa-unit-1", "text", "dos pepinos", undefined);
+
+    const sentText = String(
+      channel.sendText.mock.calls[channel.sendText.mock.calls.length - 1]?.[1] ?? "",
+    );
+    expect(sentText).toContain("2 u Pepino");
+    expect(sentText).not.toContain("2 unit Pepino");
   });
 
   it("uses descriptive branch labels when an order is derived", async () => {
