@@ -21,7 +21,9 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:prod": "node dist/src/db/seed.js",
     "db:seed-admin": "tsx src/db/seed-admin.ts",
-    "db:seed-admin:prod": "node dist/src/db/seed-admin.js"
+    "db:seed-admin:prod": "node dist/src/db/seed-admin.js",
+    "owner-stock-check": "tsx src/scheduler/owner-stock-check.ts",
+    "owner-stock-check:prod": "node dist/src/scheduler/owner-stock-check.js"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

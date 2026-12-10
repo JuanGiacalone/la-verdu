@@ -38,6 +38,32 @@ services:
     networks:
       - app
 
+  # Hourly entry: the job gates each active branch to 09:00 in its own timezone.
+  owner-stock-check:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.api
+    env_file:
+      - ../../.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${DB_USER:-laverdu}:${DB_PASSWORD}@db:5432/${DB_NAME:-laverdu}
+      TZ: ${TZ_APP:-America/Argentina/Buenos_Aires}
+      TZ_APP: ${TZ_APP:-America/Argentina/Buenos_Aires}
+      WHATSAPP_OWNER_STOCK_TEMPLATE: ${WHATSAPP_OWNER_STOCK_TEMPLATE:-owner_stock_check}
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -c
+      - |
+        printf '%s\n' '0 * * * * cd /app && node apps/api/dist/src/scheduler/owner-stock-check.js >> /proc/1/fd/1 2>> /proc/1/fd/2' | crontab -
+        exec crond -f -l 2
+    restart: unless-stopped
+    networks:
+      - app
+
   admin:
     build:
       context: ../..
