@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -146,41 +147,51 @@ export async function rectifyCustomerData(
   return rows.length > 0;
 }
 
+/** Deterministic, non-routable E.164 sentinel that fits the phone columns. */
+function anonymizedPhone(customerId: string): string {
+  const hex = createHash("sha256").update(customerId).digest("hex").slice(0, 10);
+  const digits = BigInt(`0x${hex}`).toString().padStart(10, "0").slice(-10);
+  return `+1${digits}`;
+}
+
 /**
  * Suppresses a customer's personal data (ARCO: Suppression).
- * Anonymizes the customer and keeps orders without personal data.
+ * Anonymizes the customer and its conversation, and keeps the orders.
  */
 export async function suppressCustomerData(db: Database, customerId: string): Promise<boolean> {
-  const rows = await db
-    .update(schema.customer)
-    .set({
-      name: null,
-      addressText: null,
-      phoneE164: `anon-${customerId}`,
-      usualFulfillment: "PICKUP",
-      preferredBranchId: null,
-      consentAt: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.customer.id, customerId))
-    .returning({ id: schema.customer.id });
+  return db.transaction(async (tx) => {
+    const existing = await tx
+      .select({ phoneE164: schema.customer.phoneE164 })
+      .from(schema.customer)
+      .where(eq(schema.customer.id, customerId))
+      .limit(1);
+    const originalPhone = existing[0]?.phoneE164;
+    if (!originalPhone) return false;
 
-  if (rows.length === 0) return false;
+    const anonymized = anonymizedPhone(customerId);
+    const rows = await tx
+      .update(schema.customer)
+      .set({
+        name: null,
+        addressText: null,
+        phoneE164: anonymized,
+        usualFulfillment: "PICKUP",
+        preferredBranchId: null,
+        consentAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.customer.id, customerId))
+      .returning({ id: schema.customer.id });
 
-  // Anonymize conversation phone numbers.
-  await db
-    .update(schema.conversation)
-    .set({ phoneE164: `anon-${customerId}` })
-    .where(
-      eq(
-        schema.conversation.phoneE164,
-        (
-          await db.select().from(schema.customer).where(eq(schema.customer.id, customerId)).limit(1)
-        )[0]?.phoneE164 ?? "",
-      ),
-    );
+    if (rows.length === 0) return false;
 
-  return true;
+    await tx
+      .update(schema.conversation)
+      .set({ phoneE164: anonymized, updatedAt: new Date() })
+      .where(eq(schema.conversation.phoneE164, originalPhone));
+
+    return true;
+  });
 }
 
 function maskPhone(phone: string): string {

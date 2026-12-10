@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
@@ -143,12 +143,14 @@ export function registerProductCrudRoutes(app: FastifyInstance, database: Databa
 
   app.delete("/admin/products/:id/aliases/:alias", async (request, reply) => {
     const { id, alias } = request.params as { id: string; alias: string };
-    await database.delete(schema.productAlias).where(eq(schema.productAlias.productId, id));
-    // Re-insert all except the one to delete.
-    // Actually, let's just delete by text.
     await database
       .delete(schema.productAlias)
-      .where(eq(schema.productAlias.textNormalized, alias.toLowerCase()));
+      .where(
+        and(
+          eq(schema.productAlias.productId, id),
+          eq(schema.productAlias.textNormalized, alias.toLowerCase()),
+        ),
+      );
     return reply.code(200).send({ ok: true });
   });
 }
