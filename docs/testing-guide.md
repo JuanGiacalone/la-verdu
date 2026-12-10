@@ -1,5 +1,7 @@
 # Guía de testing
 
+> **Estado de verificación en esta sesión:** las suites unitarias y de contrato están **GREEN** con `npm test`. Las suites de integración respaldadas por PostgreSQL requieren `TEST_DATABASE_URL` y quedan **UNVERIFIED** porque no se ejecutaron en esta sesión. Esto no es un PASS implícito para integración ni para los flujos eval que resetean la base.
+
 ## Tipos de tests
 
 | Tipo | Herramienta | Ubicación | Requiere DB | Requiere red |
@@ -8,9 +10,10 @@
 | Contrato | Vitest + fixtures | `apps/api/test/*.test.ts` | No | No |
 | Integración | Vitest + PostgreSQL | `apps/api/test/integration/*.test.ts` | Sí | No |
 | Golden (render) | Vitest | `packages/print-render/test/*.test.ts` | No | No |
-| E2E | Script + simuladores | `evals/` (futuro) | Sí (compose) | No |
-| Evals (LLM) | Runner propio | `evals/conversations/*.json` | No | Sí (LLM) |
-| Evals (audio) | Runner propio | `evals/audio/*` | No | Sí (STT) |
+| E2E | Script + simuladores | `evals/` | Sí (compose) | No |
+| Evals (LLM) | Runner propio | `evals/conversations/*.json` | Sí | Sí (LLM) |
+| Evals (audio) | Runner propio | `evals/audio/*` | Sí | Sí (STT) |
+| Evals (flujo staff) | Runner + handlers + PostgreSQL | `evals/flows/staff-audio-change.json` | Sí | Solo stubs locales |
 
 ## Comandos
 
@@ -161,6 +164,33 @@ Requieren `TEST_DATABASE_URL` apuntando a una base de datos PostgreSQL que termi
 - Prueba: PLU persistido en `PrintJobData` y línea exacta en preview y bytes ESC/POS.
 - Ejecutar desde `apps/api`: `TEST_DATABASE_URL=... npx vitest run test/integration/printing-plu.test.ts`
 
+## Cobertura de audio, stock y confirmación
+
+### Audio de cliente
+
+- **Comportamiento:** transcripción **solo con Gemini**, una vez por audio; un transcript persistido en el inbound y continuación por el parser de texto. Audio crudo descartado y fallback a pedir texto ante error.
+- **Límites:** MIME AAC, AMR, FLAC, MP3, MP4/M4A, MPEG, OGG/Opus, WAV y WebM (`audio/*` según allowlist); máximo 120 s y 10 MiB; descarga con timeout de 15 s.
+- **Cobertura:** `apps/api/test/audio/transcribe.test.ts`, `apps/api/test/customers/audio.test.ts`.
+
+### Reportes de stock
+
+- **Comportamiento:** reportes de dueño/vendedor por texto o audio, incluido `no hay mas frutilla`; productos nombrados `UNAVAILABLE`, todos los activos no mencionados `AVAILABLE`, sin stock numérico. Eco completo y aplicación solo tras `sí`; `no` rechaza.
+- **Catálogo y sucursal:** catálogo final `products-laverdu.csv`, alias `verdurita -> Verdura P/Sopa`, sucursal del vendedor y desambiguación del dueño multi-sucursal.
+- **Cobertura:** `apps/api/test/conversations/stock-report.test.ts`, `apps/api/test/integration/stock-report.test.ts`.
+
+### Seguimiento de faltantes
+
+- **Comportamiento:** owner-only durante las 09:00 locales de cada sucursal, productos faltantes del día anterior, texto dentro de 24 h o plantilla `owner_stock_check` fuera de ventana, y dedupe por fecha/sucursal/teléfono. `sí` repone y `no` mantiene faltantes.
+- **Cobertura:** `apps/api/test/scheduler/owner-stock-check.test.ts`, `apps/api/test/integration/owner-stock-check.test.ts`, `apps/api/test/integration/owner-stock-reply.test.ts`.
+
+### Confirmación y observabilidad
+
+- **Comportamiento:** rechazo al armar el borrador y revalidación al confirmar. Si cambió la disponibilidad, el pedido sigue `DRAFT`, informa afectados y vuelve a corrección.
+- **Diagnóstico:** sin audio crudo ni transcript; auditoría con origen `audio`/`text` y cambios aplicados, sin teléfono ni contenido del reporte.
+- **Cobertura:** `apps/api/test/orders/confirmation-availability.test.ts`, `apps/api/test/integration/customer-confirmation.test.ts` y las suites de audio, stock y scheduler anteriores.
+
+Los tests bajo `apps/api/test/integration/` de estas secciones también requieren `TEST_DATABASE_URL`: su cobertura está escrita, pero en esta sesión permanece **UNVERIFIED**. El comando manual del seguimiento es `cd apps/api && npm run owner-stock-check`; necesita credenciales outbound y no forma parte de `npm test`.
+
 ## Tests de render (golden files)
 
 - Ubicación: `packages/print-render/test/render.test.ts`
@@ -187,6 +217,7 @@ Requieren `TEST_DATABASE_URL` apuntando a una base de datos PostgreSQL que termi
 
 - Casos: `evals/conversations/*.json` (input + expected).
 - Audios: `evals/audio/*` (audio + transcripción de referencia).
+- Flujo cableado: `evals/flows/staff-audio-change.json`, con fixtures en `evals/fixtures/{stt,llm}/` y audio en `evals/audio/fixtures/`.
 - Runner: `evals/run-evals.ts`.
 
 ### Ejecutar
@@ -197,7 +228,12 @@ npx tsx evals/run-evals.ts
 
 # Incluir audio evals (requiere archivos en evals/audio/ y STT configurado)
 npx tsx evals/run-evals.ts --audio
+
+# Incluir staff-audio-change (requiere llm-stub y una DB PostgreSQL descartable)
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/laverdu_test npx tsx evals/run-evals.ts --flows
 ```
+
+`--flows` agrega el flujo a las conversaciones sin cambiar el modo normal ni `--audio`. Ejecuta los handlers reales con una transcripción Gemini reproducida desde el fixture STT y el parseo de personal desde `llm-stub`. Antes del `sí` exige change set pendiente y ninguna mutación de disponibilidad/precio; al final valida `APPLIED`, Banana `UNAVAILABLE`, precio de Tomate perita, eco y auditoría. Resetea y resembra la base: **nunca uses una URL que no termine en `_test` ni una base con datos reales**. En esta sesión el flujo queda **UNVERIFIED** por no disponer de `TEST_DATABASE_URL`.
 
 ### Umbrales (PRD 21.2)
 

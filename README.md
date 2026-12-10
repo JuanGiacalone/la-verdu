@@ -43,6 +43,19 @@ make dev-printouts                   # impresiones simuladas en .dev/printouts/
 
 En modo stub, `llm-stub`/`stt-stub` reproducen respuestas grabadas de `evals/fixtures/{llm,stt}/` según el caso (`model: fixture:<nombre>`). Para medir la precisión real contra un proveedor: `make evals-hosted` (requiere `CHAT_API_KEY` y las variables `CHAT_*`/`STT_*`).
 
+```bash
+# Conversaciones
+npx tsx evals/run-evals.ts
+
+# Conversaciones + audio STT/parser (modo existente)
+npx tsx evals/run-evals.ts --audio
+
+# Conversaciones + flujo staff-audio-change (requiere llm-stub y DB descartable)
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/laverdu_test npx tsx evals/run-evals.ts --flows
+```
+
+`--flows` ejecuta `evals/flows/staff-audio-change.json` contra los handlers reales: reproduce el transcript de Gemini desde el fixture STT, usa el fixture en `llm-stub` y verifica que nada se aplique antes del `sí`. No sustituye ni modifica los modos de conversaciones y `--audio`.
+
 Umbrales (PRD 21.2): interpretación de cliente ≥ 95%, cambios de personal por audio ≥ 90%, y tolerancia cero para BR-01, BR-02, BR-07 e inyección. Los flujos resetean y resembran `TEST_DATABASE_URL` por caso: nunca apuntarlo a una base con datos reales.
 
 ## Personalización del negocio
@@ -76,6 +89,57 @@ Después, ajustá sucursales, personal, productos y horarios desde el admin (`/a
 - **Admin → Catálogo** importa `products-laverdu.csv`: 207 productos en UTF-8, sin encabezado y con 43 columnas. También acepta los exports anteriores con encabezado y Latin-1. Conserva `Precio Lista 1` (incluido el precio cero), normaliza `Peso`/`Unidad` y une reimportaciones por nombre normalizado o PLU, sin duplicar por diferencias de mayúsculas o tildes.
 - Los errores de fila y los conflictos se muestran en el admin. Si el nombre y el PLU identifican productos existentes diferentes, la fila se rechaza sin modificar ninguno.
 - El PLU importado acompaña al producto hasta el pedido y aparece tanto en la vista previa imprimible como en la salida ESC/POS.
+
+### Audio de clientes
+
+- Los pedidos y las modificaciones enviados como audio se transcriben **solo con Gemini** y después siguen el mismo parser de texto. Se hace una sola transcripción por audio y se persiste un único transcript en el mensaje inbound; el audio crudo no se conserva.
+- Se aceptan los MIME `audio/aac`, `audio/amr`, `audio/flac`, `audio/mp3`, `audio/mp4`, `audio/mpeg`, `audio/ogg`, `audio/opus`, `audio/wav`, `audio/wave`, `audio/webm`, `audio/x-m4a` y `audio/x-wav`. El límite es **120 segundos** y **10 MiB**, con timeout de descarga de 15 segundos. Si los metadatos o el archivo no son válidos, vence la descarga o falla la transcripción, el bot pide el pedido por texto; no cambia de proveedor de STT.
+
+### Reportes de stock del dueño y vendedores
+
+- El dueño y los vendedores pueden reportar disponibilidad por **texto o audio**, sin stock numérico. Por ejemplo, `no hay mas frutilla` marca Frutilla como `UNAVAILABLE` para la sucursal y fecha de negocio; todos los productos activos no mencionados quedan `AVAILABLE`.
+- Antes de aplicar, el bot muestra el change set completo y exige `sí` explícito; `no` lo rechaza sin aplicar. La aplicación queda auditada con origen `audio` o `text`. Los vendedores usan su sucursal asignada y un dueño con varias sucursales debe indicar cuál.
+- El catálogo final es **`products-laverdu.csv`**. Los nombres y aliases salen de ese catálogo activo; en particular, `verdurita` resuelve a **`Verdura P/Sopa`**.
+
+### Seguimiento de faltantes a las 9 h
+
+El job consulta, por sucursal, los productos `UNAVAILABLE` o `PENDING_CHECK` del día anterior y pregunta **solo al dueño** si ya volvieron. La respuesta `sí` los marca `AVAILABLE`; `no` los mantiene `UNAVAILABLE`.
+
+```bash
+cd apps/api
+npm run owner-stock-check
+```
+
+- Cada sucursal se procesa durante su hora local **09:00**, según su timezone y con `TZ_APP` como fallback.
+- Si el último inbound del dueño está dentro de la ventana de **24 horas** de WhatsApp, se envía texto. Fuera de esa ventana se usa una plantilla aprobada por Meta.
+- La deduplicación es por `(business_date, branch_id, owner_phone)`: una segunda ejecución para la misma fecha, sucursal y dueño no reenvía el recordatorio.
+
+### Disponibilidad al confirmar un pedido
+
+Se conserva el rechazo de productos no disponibles al armar el borrador y se vuelve a validar disponibilidad cuando el cliente confirma. Si un producto pasó a `UNAVAILABLE` o `PENDING_CHECK` entre ambos pasos, el pedido **permanece `DRAFT`**, no incrementa el contador del cliente y vuelve a corrección indicando los afectados.
+
+### Observabilidad de audio y stock
+
+Los diagnósticos registran resultado, MIME, duración, tamaño y motivos de error, pero **no audio crudo ni transcript**. La auditoría de cambios registra el origen y la disponibilidad aplicada, sin teléfono ni contenido del reporte. El seguimiento registra envío, canal (`text`/`template`) y errores acotados, con una clave deduplicada sin PII.
+
+### Cron de producción y plantilla de Meta
+
+`infra/compose/prod.yml` declara el servicio `owner-stock-check`: cron lo ejecuta **cada hora** con `node apps/api/dist/src/scheduler/owner-stock-check.js`, y el job decide si cada sucursal está en su hora 09:00. El servicio usa la imagen del API, la misma base y `TZ_APP`; no es un segundo scheduler dentro del API.
+
+Fuera de la ventana de 24 h se requiere una plantilla de WhatsApp **aprobada por Meta**, llamada `owner_stock_check` por defecto y configurable con `WHATSAPP_OWNER_STOCK_TEMPLATE`. Su cuerpo debe tener exactamente estos dos parámetros:
+
+```text
+Ayer faltaron estos productos en {{1}}:
+{{2}}
+
+¿Ya volvieron a estar disponibles? Respondé sí o no.
+```
+
+- `{{1}}`: nombre completo de la sucursal.
+- `{{2}}`: productos faltantes, separados por comas.
+- `WHATSAPP_TEMPLATE_LANGUAGE` selecciona el idioma (`es_AR` por defecto).
+
+La entrada de cron queda documentada y versionada, pero **la publicación de la plantilla, el deploy y el reinicio de producción no están autorizados por este cambio y no se ejecutaron**.
 
 ### Conversaciones y diagnóstico
 

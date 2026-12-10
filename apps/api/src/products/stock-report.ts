@@ -58,7 +58,7 @@ export function normalizeStockText(value: string): string {
 }
 
 function containsPriceChange(normalized: string): boolean {
-  return /\b(?:precio\s+\d|a\s+\d|esta\s+a\s+\d)|\$\s*\d/.test(normalized);
+  return /\b(?:precio\s+\d|a\s+\d|esta\s+(?:a\s+)?\d)|\$\s*\d/.test(normalized);
 }
 
 function productMatches(

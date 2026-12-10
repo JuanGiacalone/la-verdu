@@ -3,6 +3,7 @@ import type { ConversationDeps } from "../../src/conversations/handler.js";
 import { handleStaffMessage } from "../../src/conversations/handler.js";
 import type { Database } from "../../src/db/client.js";
 import * as schema from "../../src/db/schema.js";
+import { parseStockReport } from "../../src/products/stock-report.js";
 
 const mocks = vi.hoisted(() => ({
   transcribe: vi.fn(),
@@ -417,5 +418,20 @@ describe("owner stock-check replies", () => {
     });
     expect(JSON.stringify(error.mock.calls)).not.toContain("sí");
     error.mockRestore();
+  });
+});
+
+describe("stock report price phrasing", () => {
+  it("leaves 'esta 2400' priced phrases to the price parser", () => {
+    const result = parseStockReport(
+      "hoy no hay banana y el tomate perita esta 2400 el kilo",
+      [
+        { id: "banana", officialName: "Banana" },
+        { id: "tomate", officialName: "Tomate perita" },
+      ],
+      [],
+    );
+
+    expect(result).toEqual({ kind: "not_stock_report" });
   });
 });
