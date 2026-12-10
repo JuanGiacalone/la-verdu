@@ -19,6 +19,7 @@ import {
 } from "../orders/service.js";
 import type { SttProvider } from "../stt/interface.js";
 import { processOnboardingStep, startOnboarding } from "./onboarding.js";
+import { answerCustomerQuery } from "./queries.js";
 
 export interface CustomerDeps {
   readonly database: Database;
@@ -286,6 +287,13 @@ export async function handleCustomerMessage(
       await deps.channel.sendText(phoneE164, "OK, no se confirmó el pedido. ¿Necesitás algo más?");
       return;
     }
+  }
+
+  // Answer direct customer questions without invoking the order parser or sending the catalog.
+  const queryResponse = await answerCustomerQuery(deps.database, customer, messageText);
+  if (queryResponse) {
+    await deps.channel.sendText(phoneE164, queryResponse);
+    return;
   }
 
   // Check for modification/cancellation of existing order.
