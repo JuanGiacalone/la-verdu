@@ -6,10 +6,10 @@ The admin UI reads printer defaults from the **main app's** environment and can 
 
 Add these variables to the main app `.env`:
 
-| Variable | Default | Notes |
-| --- | --- | --- |
+| Variable          | Default                | Notes                                                    |
+| ----------------- | ---------------------- | -------------------------------------------------------- |
 | `PRINTER_ADDRESS` | `tcp://127.0.0.1:9100` | Accepts `host`, `host:port`, `tcp://host:port` or `usb`. |
-| `PRINTER_PORT` | `9100` | Integer between 1 and 65535. Ignored for `usb`. |
+| `PRINTER_PORT`    | `9100`                 | Integer between 1 and 65535. Ignored for `usb`.          |
 
 The API exposes the non-secret effective defaults at `GET /admin/printer-defaults`.
 
