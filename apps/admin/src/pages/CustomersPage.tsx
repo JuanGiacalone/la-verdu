@@ -76,7 +76,12 @@ export function CustomersPage() {
   }
 
   async function handleSuppress(c: Customer) {
-    if (!confirm("Suprimir datos del cliente? (anonimiza)")) return;
+    if (
+      !confirm(
+        "¿Eliminar los datos personales del cliente? Se anonimizarán y se conservarán los pedidos.",
+      )
+    )
+      return;
     try {
       await suppressCustomer(c.id);
       await load();
@@ -203,7 +208,7 @@ export function CustomersPage() {
                     onClick={() => handleSuppress(c)}
                     className="text-xs px-2 py-1 rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 font-medium"
                   >
-                    Suprimir
+                    Eliminar
                   </button>
                 </td>
               </tr>

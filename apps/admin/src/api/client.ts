@@ -1,13 +1,16 @@
 export const API_BASE = "";
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const { headers: explicitHeaders, ...rest } = init ?? {};
+  const headers = new Headers(explicitHeaders);
+  if (rest.body != null && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
-    headers: {
-      "content-type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-    ...init,
+    ...rest,
+    headers,
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
