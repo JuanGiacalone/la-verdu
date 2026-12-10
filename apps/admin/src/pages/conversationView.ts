@@ -1,4 +1,4 @@
-import type { Conversation } from "../api/types.js";
+import type { Conversation, Order } from "../api/types.js";
 
 export interface ConversationMessage {
   id: string;
@@ -33,6 +33,7 @@ export function filterConversations<T extends Conversation>(
   return conversations.filter((conversation) => {
     const searchableText = [
       conversation.phoneE164,
+      conversation.customerName ?? "",
       actorTypeLabel(conversation.actorType),
       conversationStateLabel(conversation.state),
     ]
@@ -46,6 +47,54 @@ export function getMessageText(
   message: Pick<ConversationMessage, "bodyText" | "transcript">,
 ): string {
   return message.bodyText ?? message.transcript ?? "Mensaje sin texto disponible.";
+}
+
+export function getConversationPreview(conversation: Conversation): string {
+  return conversation.lastMessage ? getMessageText(conversation.lastMessage) : "Sin mensajes";
+}
+
+export function getConversationRailTimestamp(conversation: Conversation): string | null {
+  const previewTimestamp = conversation.lastMessage?.createdAt;
+  if (!previewTimestamp) return conversation.lastInboundAt;
+  if (!conversation.lastInboundAt) return previewTimestamp;
+
+  const previewTime = Date.parse(previewTimestamp);
+  const inboundTime = Date.parse(conversation.lastInboundAt);
+  if (!Number.isNaN(previewTime) && (Number.isNaN(inboundTime) || previewTime > inboundTime)) {
+    return previewTimestamp;
+  }
+  return conversation.lastInboundAt;
+}
+
+export function getConversationOrderSummary(
+  order: Pick<Order, "orderNumber" | "status" | "deliveryAddressSnapshot">,
+  options: { branchName?: string | null } = {},
+) {
+  const statusLabels: Record<Order["status"], string> = {
+    DRAFT: "Borrador",
+    CONFIRMED: "Confirmado",
+    CANCELLED: "Cancelado",
+  };
+
+  return {
+    orderNumber: order.orderNumber,
+    status: statusLabels[order.status],
+    branchName: options.branchName?.trim() || "—",
+    address: order.deliveryAddressSnapshot?.trim() || "—",
+  };
+}
+
+export function getConversationHeader(
+  conversation: Conversation,
+  options: { staffName?: string | null; branchName?: string | null } = {},
+): { title: string; detail: string | null } {
+  const name = conversation.customerName?.trim() || options.staffName?.trim() || "";
+  const title = name || conversation.phoneE164;
+  const detailParts = [name ? conversation.phoneE164 : null, options.branchName?.trim() || null]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
+
+  return { title, detail: detailParts || null };
 }
 
 export function getConversationContext(conversation: ConversationDetail) {

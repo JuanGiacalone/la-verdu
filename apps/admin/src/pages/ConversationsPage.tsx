@@ -24,6 +24,10 @@ import {
   conversationStateLabel,
   filterConversations,
   getConversationContext,
+  getConversationHeader,
+  getConversationOrderSummary,
+  getConversationPreview,
+  getConversationRailTimestamp,
   getMessageText,
 } from "./conversationView.js";
 import "./conversations.css";
@@ -64,6 +68,7 @@ export function ConversationsPage() {
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [reply, setReply] = useState("");
+  const [contextOpen, setContextOpen] = useState(false);
   const requestedIdRef = useRef<string | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const customersRef = useRef<Customer[]>([]);
@@ -241,6 +246,28 @@ export function ConversationsPage() {
   const isSending = Boolean(visibleSelected && sendingId === visibleSelected.id);
   const isResolving = Boolean(visibleSelected && resolvingId === visibleSelected.id);
   const isClosed = visibleSelected?.state === "CLOSED";
+  const selectedBranchId = visibleSelected
+    ? branchByConversationId.get(visibleSelected.id)
+    : undefined;
+  const selectedBranch = branches.find((branch) => branch.id === selectedBranchId);
+  const selectedOrderId = visibleSelected ? getConversationOrderId(visibleSelected) : null;
+  const selectedOrder = selectedOrderId ? orderCacheRef.current.get(selectedOrderId) : null;
+  const selectedOrderBranch = branches.find(
+    (branch) =>
+      branch.id === (selectedOrder?.fulfillingBranchId ?? selectedOrder?.preferredBranchId),
+  );
+  const orderSummary = selectedOrder
+    ? getConversationOrderSummary(selectedOrder, {
+        branchName: selectedOrderBranch?.fullName || selectedOrderBranch?.shortName,
+      })
+    : null;
+  const header = visibleSelected
+    ? getConversationHeader(visibleSelected, {
+        staffName: staffRef.current.find((member) => member.phoneE164 === visibleSelected.phoneE164)
+          ?.name,
+        branchName: selectedBranch?.fullName || selectedBranch?.shortName,
+      })
+    : null;
 
   function chooseBranch(id: string) {
     setActiveBranch(id);
@@ -302,9 +329,18 @@ export function ConversationsPage() {
             );
           })}
         </div>
+        <button
+          type="button"
+          className="conversation-button conversation-context-toggle"
+          aria-expanded={contextOpen}
+          aria-controls={contextOpen ? "conversation-context" : undefined}
+          onClick={() => setContextOpen((current) => !current)}
+        >
+          {contextOpen ? "Ocultar contexto" : "Ver contexto"}
+        </button>
       </div>
 
-      <div className="conversations-workspace">
+      <div className={`conversations-workspace${contextOpen ? " has-context" : ""}`}>
         <section className="conversation-panel conversation-rail" aria-label="Conversaciones">
           <div className="conversation-panel-head">
             <h2>Bandeja</h2>
@@ -314,14 +350,14 @@ export function ConversationsPage() {
           </div>
           <div className="conversation-search">
             <label className="conversation-sr-only" htmlFor="conversation-query">
-              Buscar por teléfono, tipo o estado
+              Buscar por nombre, teléfono, tipo o estado
             </label>
             <input
               id="conversation-query"
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar por teléfono, tipo o estado"
+              placeholder="Buscar por nombre, teléfono, tipo o estado"
               autoComplete="off"
             />
           </div>
@@ -337,15 +373,18 @@ export function ConversationsPage() {
               <p className="conversation-empty">
                 {convs.length === 0
                   ? "Todavía no hay conversaciones."
-                  : "Sin coincidencias. Probá otro teléfono, tipo o estado."}
+                  : "Sin coincidencias. Probá otro nombre, teléfono, tipo o estado."}
               </p>
             ) : (
               filteredConvs.map((conversation) => {
                 const isActive = activeId === conversation.id;
-                const preview =
+                const detailPreview =
                   selected?.id === conversation.id && !openingAnother
                     ? getConversationContext(selected).lastMessageText
                     : null;
+                const preview = detailPreview ?? getConversationPreview(conversation);
+                const title = getConversationHeader(conversation).title;
+                const railTimestamp = getConversationRailTimestamp(conversation);
                 return (
                   <button
                     key={conversation.id}
@@ -353,16 +392,16 @@ export function ConversationsPage() {
                     className={`conversation-row${isActive ? " is-selected" : ""}`}
                     onClick={() => void open(conversation.id)}
                     aria-current={isActive ? "true" : undefined}
-                    aria-label={`Abrir conversación con ${conversation.phoneE164}, ${conversationStateLabel(conversation.state)}`}
+                    aria-label={`Abrir conversación con ${title}, ${conversationStateLabel(conversation.state)}`}
                   >
                     <span className="conversation-avatar" aria-hidden="true">
                       {conversation.actorType === "STAFF" ? "PS" : "CL"}
                     </span>
                     <span className="conversation-row-main">
                       <span className="conversation-row-topline">
-                        <strong>{conversation.phoneE164}</strong>
-                        <time dateTime={conversation.lastInboundAt ?? undefined}>
-                          {formatTimestamp(conversation.lastInboundAt, railDateFormatter)}
+                        <strong>{title}</strong>
+                        <time dateTime={railTimestamp ?? undefined}>
+                          {formatTimestamp(railTimestamp, railDateFormatter)}
                         </time>
                       </span>
                       <span className="conversation-preview">
@@ -398,15 +437,18 @@ export function ConversationsPage() {
                 LV
               </span>
               <h2>Elegí una conversación</h2>
-              <p>El hilo y su contexto se muestran acá.</p>
+              <p>El hilo se muestra acá.</p>
             </div>
           ) : (
             <>
               <div className="conversation-thread-head">
                 <div>
-                  <h2>{visibleSelected.phoneE164}</h2>
+                  <h2>{header?.title ?? visibleSelected.phoneE164}</h2>
                   <p>
-                    {actorTypeLabel(visibleSelected.actorType)} ·{" "}
+                    {header?.detail && <span>{header.detail}</span>}
+                    {header?.detail && <span aria-hidden="true">·</span>}
+                    <span>{actorTypeLabel(visibleSelected.actorType)}</span>
+                    <span aria-hidden="true">·</span>
                     <span
                       className={`conversation-status conversation-status--${visibleSelected.state.toLowerCase()}`}
                     >
@@ -480,66 +522,82 @@ export function ConversationsPage() {
           )}
         </section>
 
-        <aside
-          className="conversation-panel conversation-context"
-          aria-label="Contexto de la conversación"
-        >
-          <div className="conversation-panel-head">
-            <h2>Contexto</h2>
-          </div>
-          <div className="conversation-context-body">
-            {openingAnother ? (
-              <p className="conversation-empty">Cargando contexto…</p>
-            ) : !visibleSelected || !context ? (
-              <p className="conversation-empty">
-                Seleccioná una conversación para ver su contexto.
-              </p>
-            ) : (
-              <>
-                <section>
-                  <h3>{context.actorLabel}</h3>
-                  <div className="conversation-identity">
-                    <span className="conversation-avatar" aria-hidden="true">
-                      {visibleSelected.actorType === "STAFF" ? "PS" : "CL"}
-                    </span>
-                    <div>
-                      <strong>{visibleSelected.phoneE164}</strong>
-                      <span>Nombre no disponible</span>
+        {contextOpen && (
+          <aside
+            id="conversation-context"
+            className="conversation-panel conversation-context"
+            aria-label="Contexto de la conversación"
+          >
+            <div className="conversation-panel-head">
+              <h2>Contexto</h2>
+            </div>
+            <div className="conversation-context-body">
+              {openingAnother ? (
+                <p className="conversation-empty">Cargando contexto…</p>
+              ) : !visibleSelected || !context ? (
+                <p className="conversation-empty">
+                  Seleccioná una conversación para ver su contexto.
+                </p>
+              ) : (
+                <>
+                  <section>
+                    <h3>{context.actorLabel}</h3>
+                    <div className="conversation-identity">
+                      <span className="conversation-avatar" aria-hidden="true">
+                        {visibleSelected.actorType === "STAFF" ? "PS" : "CL"}
+                      </span>
+                      <div>
+                        <strong>{header?.title ?? visibleSelected.phoneE164}</strong>
+                        {header?.detail && <span>{header.detail}</span>}
+                      </div>
                     </div>
-                  </div>
-                </section>
-                <section>
-                  <h3>Estado</h3>
-                  <dl className="conversation-facts">
-                    <dt>Tipo</dt>
-                    <dd>{context.actorLabel}</dd>
-                    <dt>Hilo</dt>
-                    <dd>{context.stateLabel}</dd>
-                    <dt>{context.lastMessageLabel}</dt>
-                    <dd>
-                      {context.lastMessageAt
-                        ? formatTimestamp(context.lastMessageAt, fullDateFormatter)
-                        : "Sin mensajes"}
-                    </dd>
-                  </dl>
-                  {context.lastMessageText && (
-                    <blockquote className="conversation-last-message">
-                      {context.lastMessageText}
-                    </blockquote>
-                  )}
-                </section>
-                <section>
-                  <h3>Pedidos recientes</h3>
-                  <p className="conversation-unavailable">{context.orderAvailability}</p>
-                </section>
-                <section>
-                  <h3>Nota interna</h3>
-                  <p className="conversation-unavailable">{context.noteAvailability}</p>
-                </section>
-              </>
-            )}
-          </div>
-        </aside>
+                  </section>
+                  <section>
+                    <h3>Estado</h3>
+                    <dl className="conversation-facts">
+                      <dt>Tipo</dt>
+                      <dd>{context.actorLabel}</dd>
+                      <dt>Hilo</dt>
+                      <dd>{context.stateLabel}</dd>
+                      <dt>{context.lastMessageLabel}</dt>
+                      <dd>
+                        {context.lastMessageAt
+                          ? formatTimestamp(context.lastMessageAt, fullDateFormatter)
+                          : "Sin mensajes"}
+                      </dd>
+                    </dl>
+                    {context.lastMessageText && (
+                      <blockquote className="conversation-last-message">
+                        {context.lastMessageText}
+                      </blockquote>
+                    )}
+                  </section>
+                  <section>
+                    <h3>Pedidos recientes</h3>
+                    {orderSummary ? (
+                      <dl className="conversation-facts">
+                        <dt>Pedido</dt>
+                        <dd>#{orderSummary.orderNumber}</dd>
+                        <dt>Estado</dt>
+                        <dd>{orderSummary.status}</dd>
+                        <dt>Sucursal</dt>
+                        <dd>{orderSummary.branchName}</dd>
+                        <dt>Dirección</dt>
+                        <dd>{orderSummary.address}</dd>
+                      </dl>
+                    ) : (
+                      <p className="conversation-unavailable">{context.orderAvailability}</p>
+                    )}
+                  </section>
+                  <section>
+                    <h3>Nota interna</h3>
+                    <p className="conversation-unavailable">{context.noteAvailability}</p>
+                  </section>
+                </>
+              )}
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   );

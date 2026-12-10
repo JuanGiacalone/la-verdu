@@ -97,12 +97,24 @@ main:has(.conversations-page) > div:last-child {
   border-color: var(--color-accent, #1b1b1b);
 }
 
+.conversation-context-toggle {
+  flex: none;
+  min-height: 30px;
+  padding: 5px 10px;
+  font-size: var(--font-size-xs, 12px);
+  white-space: nowrap;
+}
+
 .conversations-workspace {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(250px, 300px) minmax(320px, 1fr) minmax(240px, 280px);
+  grid-template-columns: minmax(250px, 300px) minmax(320px, 1fr);
   gap: 12px;
   min-height: 0;
+}
+
+.conversations-workspace.has-context {
+  grid-template-columns: minmax(250px, 300px) minmax(320px, 1fr) minmax(240px, 280px);
 }
 
 .conversation-panel {
@@ -602,9 +614,13 @@ main:has(.conversations-page) > div:last-child {
 @media (max-width: 1100px) {
   .conversations-workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 280px minmax(500px, 62vh) 320px;
+    grid-template-rows: 280px minmax(500px, 62vh);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  .conversations-workspace.has-context {
+    grid-template-rows: 280px minmax(500px, 62vh) 320px;
   }
 }
 

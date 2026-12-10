@@ -169,6 +169,15 @@ export interface Customer {
   updatedAt: string;
 }
 
+export interface ConversationPreviewMessage {
+  id: string;
+  direction: string;
+  type: string;
+  bodyText: string | null;
+  transcript: string | null;
+  createdAt: string;
+}
+
 export interface Conversation {
   id: string;
   phoneE164: string;
@@ -176,6 +185,8 @@ export interface Conversation {
   state: "BOT" | "ESCALATED" | "CLOSED";
   draftOrderId: string | null;
   contextJson: unknown;
+  customerName?: string | null;
+  lastMessage?: ConversationPreviewMessage | null;
   lastInboundAt: string | null;
   createdAt: string;
   updatedAt: string;

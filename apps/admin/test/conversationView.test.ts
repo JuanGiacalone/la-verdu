@@ -3,6 +3,10 @@ import type { Conversation } from "../src/api/types.js";
 import {
   filterConversations,
   getConversationContext,
+  getConversationHeader,
+  getConversationOrderSummary,
+  getConversationPreview,
+  getConversationRailTimestamp,
   getMessageText,
 } from "../src/pages/conversationView.js";
 
@@ -32,6 +36,72 @@ describe("filterConversations", () => {
 
     expect(filterConversations([conversation, closed], "escalada")).toEqual([conversation]);
     expect(filterConversations([conversation, closed], "  ")).toEqual([conversation, closed]);
+  });
+
+  it("matches customer names case-insensitively", () => {
+    const named = { ...conversation, id: "conv-b", customerName: "Cristian Pérez" };
+
+    expect(filterConversations([conversation, named], "pérez")).toEqual([named]);
+  });
+});
+
+describe("getConversationPreview", () => {
+  it("uses the last message text from the list response", () => {
+    expect(
+      getConversationPreview({
+        ...conversation,
+        lastMessage: {
+          id: "message-preview",
+          direction: "OUTBOUND",
+          type: "TEXT",
+          bodyText: "No entendí qué productos querés.",
+          transcript: null,
+          createdAt: "2026-03-10T12:40:00.000Z",
+        },
+      }),
+    ).toBe("No entendí qué productos querés.");
+  });
+
+  it("falls back to the transcript and to an honest empty state", () => {
+    expect(
+      getConversationPreview({
+        ...conversation,
+        lastMessage: {
+          id: "message-audio",
+          direction: "INBOUND",
+          type: "AUDIO",
+          bodyText: null,
+          transcript: "Dos pepinos",
+          createdAt: "2026-03-10T12:41:00.000Z",
+        },
+      }),
+    ).toBe("Dos pepinos");
+    expect(getConversationPreview(conversation)).toBe("Sin mensajes");
+  });
+});
+
+describe("getConversationHeader", () => {
+  it("shows the customer name, phone and branch when available", () => {
+    expect(
+      getConversationHeader(
+        { ...conversation, customerName: " Cristian " },
+        { branchName: "La Verdu - Sucursal Centro" },
+      ),
+    ).toEqual({
+      title: "Cristian",
+      detail: "+5491162041188 · La Verdu - Sucursal Centro",
+    });
+  });
+
+  it("falls back to staff name and then to the phone number", () => {
+    expect(getConversationHeader(conversation, { staffName: "Vendedora" })).toEqual({
+      title: "Vendedora",
+      detail: "+5491162041188",
+    });
+    expect(getConversationHeader(conversation)).toEqual({
+      title: "+5491162041188",
+      detail: null,
+    });
   });
 });
 
@@ -87,6 +157,61 @@ describe("conversation context view model", () => {
     expect(context.orderAvailability).toBe(
       "Hay un borrador asociado. El detalle del pedido no está disponible en esta vista.",
     );
+  });
+});
+
+describe("getConversationRailTimestamp", () => {
+  it("uses a newer outbound message preview instead of the last inbound timestamp", () => {
+    expect(
+      getConversationRailTimestamp({
+        ...conversation,
+        lastMessage: {
+          id: "message-outbound",
+          direction: "OUTBOUND",
+          type: "TEXT",
+          bodyText: "Ya lo derivé con el personal.",
+          transcript: null,
+          createdAt: "2026-03-10T12:40:00.000Z",
+        },
+      }),
+    ).toBe("2026-03-10T12:40:00.000Z");
+  });
+
+  it("keeps the last inbound timestamp when it is newer or there is no preview", () => {
+    expect(
+      getConversationRailTimestamp({
+        ...conversation,
+        lastMessage: {
+          id: "message-older",
+          direction: "INBOUND",
+          type: "TEXT",
+          bodyText: "Mensaje anterior",
+          transcript: null,
+          createdAt: "2026-03-10T12:35:00.000Z",
+        },
+      }),
+    ).toBe(conversation.lastInboundAt);
+    expect(getConversationRailTimestamp(conversation)).toBe(conversation.lastInboundAt);
+  });
+});
+
+describe("getConversationOrderSummary", () => {
+  it("exposes the cached order number, status, branch and address", () => {
+    expect(
+      getConversationOrderSummary(
+        {
+          orderNumber: 128,
+          status: "CONFIRMED",
+          deliveryAddressSnapshot: "  Av. Siempre Viva 742  ",
+        },
+        { branchName: "La Verdu - Sucursal Centro" },
+      ),
+    ).toEqual({
+      orderNumber: 128,
+      status: "Confirmado",
+      branchName: "La Verdu - Sucursal Centro",
+      address: "Av. Siempre Viva 742",
+    });
   });
 });
 

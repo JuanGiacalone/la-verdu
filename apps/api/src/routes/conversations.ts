@@ -1,14 +1,44 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { persistWhatsAppOutboundMessage, type WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 
+export interface ConversationPreviewMessage {
+  readonly id: string;
+  readonly direction: string;
+  readonly type: string;
+  readonly bodyText: string | null;
+  readonly transcript: string | null;
+  readonly createdAt: string;
+}
+
 export function registerConversationRoutes(app: FastifyInstance, database: Database): void {
   app.get("/admin/conversations", async (_request, reply) => {
+    const lastMessage = sql<ConversationPreviewMessage | null>`(
+      select jsonb_build_object(
+        'id', m.id,
+        'direction', m.direction,
+        'type', m.type,
+        'bodyText', m.body_text,
+        'transcript', m.transcript,
+        'createdAt', m.created_at
+      )
+      from ${schema.message} m
+      where m.conversation_id = "conversation"."id"
+      order by m.created_at desc, m.id desc
+      limit 1
+    )`;
+    const customerName = sql<string | null>`(
+      select c.name
+      from ${schema.customer} c
+      where c.phone_e164 = "conversation"."phone_e164"
+      limit 1
+    )`;
+
     const rows = await database
-      .select()
+      .select({ ...getTableColumns(schema.conversation), lastMessage, customerName })
       .from(schema.conversation)
       .orderBy(desc(schema.conversation.lastInboundAt));
     return reply.code(200).send(rows);
@@ -16,8 +46,14 @@ export function registerConversationRoutes(app: FastifyInstance, database: Datab
 
   app.get("/admin/conversations/:id", async (request, reply) => {
     const { id } = request.params as { id: string };
+    const customerName = sql<string | null>`(
+      select c.name
+      from ${schema.customer} c
+      where c.phone_e164 = "conversation"."phone_e164"
+      limit 1
+    )`;
     const convRows = await database
-      .select()
+      .select({ ...getTableColumns(schema.conversation), customerName })
       .from(schema.conversation)
       .where(eq(schema.conversation.id, id))
       .limit(1);
