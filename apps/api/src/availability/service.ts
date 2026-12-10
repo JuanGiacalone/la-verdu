@@ -13,6 +13,13 @@ export interface AvailabilityChange {
 export interface ChangeSetPayload {
   readonly branchId: string;
   readonly changes: readonly AvailabilityChange[];
+  readonly businessDate?: string;
+  readonly source?: "audio" | "text";
+}
+
+export interface ProposeChangeOptions {
+  readonly businessDate?: string;
+  readonly source: "audio" | "text";
 }
 
 /**
@@ -24,13 +31,15 @@ export async function proposeChanges(
   actorStaffId: string,
   branchId: string,
   changes: readonly AvailabilityChange[],
+  options?: ProposeChangeOptions,
 ): Promise<string> {
+  const payload: ChangeSetPayload = { branchId, changes, ...options };
   const rows = await db
     .insert(schema.changeSet)
     .values({
       actorStaffId,
       branchId,
-      payloadJson: { branchId, changes },
+      payloadJson: payload,
       status: "PENDING_CONFIRMATION",
     })
     .returning({ id: schema.changeSet.id });
@@ -49,7 +58,7 @@ export async function proposeChanges(
 export async function applyChanges(
   db: Database,
   changeSetId: string,
-): Promise<{ affectedProductIds: string[] }> {
+): Promise<{ affectedProductIds: string[]; branchId: string }> {
   const rows = await db
     .select()
     .from(schema.changeSet)
@@ -66,7 +75,7 @@ export async function applyChanges(
 
   for (const change of payload.changes) {
     if (change.type === "availability" && change.availability) {
-      const today = new Date().toISOString().split("T")[0] ?? "";
+      const today = payload.businessDate ?? new Date().toISOString().split("T")[0] ?? "";
       await db
         .insert(schema.branchProductDay)
         .values({
@@ -122,7 +131,7 @@ export async function applyChanges(
     afterJson: payload as unknown as Record<string, unknown>,
   });
 
-  return { affectedProductIds };
+  return { affectedProductIds, branchId: payload.branchId };
 }
 
 /**
