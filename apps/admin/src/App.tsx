@@ -4,7 +4,6 @@ import { Layout } from "./components/Layout.js";
 import { AlertsPage } from "./pages/AlertsPage.js";
 import { AuditPage } from "./pages/AuditPage.js";
 import { AvailabilityPage } from "./pages/AvailabilityPage.js";
-import { CatalogPage } from "./pages/CatalogPage.js";
 import { ConfigPage } from "./pages/ConfigPage.js";
 import { ConversationsPage } from "./pages/ConversationsPage.js";
 import { CustomersPage } from "./pages/CustomersPage.js";
@@ -34,7 +33,6 @@ export function App() {
             }
           >
             <Route path="/" element={<DashboardPage />} />
-            <Route path="/catalog" element={<CatalogPage />} />
             <Route path="/branches" element={<Navigate to="/config?tab=branches" replace />} />
             <Route path="/staff" element={<Navigate to="/config?tab=staff" replace />} />
             <Route path="/orders" element={<OrdersPage />} />

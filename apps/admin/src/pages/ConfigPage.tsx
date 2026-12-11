@@ -10,6 +10,7 @@ import {
 } from "../api/endpoints.js";
 import type { Branch, Business, OpsStatus, PrinterDefaults } from "../api/types.js";
 import { BranchesPage } from "./BranchesPage.js";
+import { CatalogPage } from "./CatalogPage.js";
 import { type ConfigTab, parseConfigTab } from "./configTabs.js";
 import { deriveEffectivePrinterTarget } from "./printerConfig.js";
 import { StaffPage } from "./StaffPage.js";
@@ -399,6 +400,7 @@ function GeneralConfigPanel() {
 
 const CONFIG_TABS: ReadonlyArray<{ id: ConfigTab; label: string; to: string }> = [
   { id: "general", label: "General", to: "/config" },
+  { id: "catalog", label: "Catálogo", to: "/config?tab=catalog" },
   { id: "branches", label: "Sucursales", to: "/config?tab=branches" },
   { id: "staff", label: "Personal", to: "/config?tab=staff" },
 ];
@@ -425,7 +427,9 @@ export function ConfigPage() {
           </Link>
         ))}
       </nav>
-      {tab === "branches" ? (
+      {tab === "catalog" ? (
+        <CatalogPage />
+      ) : tab === "branches" ? (
         <BranchesPage />
       ) : tab === "staff" ? (
         <StaffPage />

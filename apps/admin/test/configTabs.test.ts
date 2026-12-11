@@ -8,8 +8,9 @@ describe("parseConfigTab", () => {
     expect(parseConfigTab("unknown")).toBe("general");
   });
 
-  it("accepts the branches and staff tabs", () => {
+  it("accepts the branches, staff, and catalog tabs", () => {
     expect(parseConfigTab("branches")).toBe("branches");
     expect(parseConfigTab("staff")).toBe("staff");
+    expect(parseConfigTab("catalog")).toBe("catalog");
   });
 });
