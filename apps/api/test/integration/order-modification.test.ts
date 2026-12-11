@@ -24,6 +24,14 @@ const MOCK_MODIFY_RESPONSE = JSON.stringify({
   notes: null,
 });
 
+const MOCK_APPEND_RESPONSE = JSON.stringify({
+  items: [{ productName: "Pepino", quantity: 3, unit: "UNIT" }],
+  fulfillment: "PICKUP",
+  pickupTime: "18:00",
+  deliveryAddress: null,
+  notes: null,
+});
+
 describe.skipIf(!testDatabaseUrl)("Order modification (integration)", () => {
   if (!testDatabaseUrl) {
     throw new Error("TEST_DATABASE_URL is required for integration tests");
@@ -61,9 +69,10 @@ describe.skipIf(!testDatabaseUrl)("Order modification (integration)", () => {
       .returning();
     branchId = expectRow(branchRows, "branch").id;
 
-    await db
-      .insert(schema.product)
-      .values([{ officialName: "Tomate perita", unit: "KG", active: true }]);
+    await db.insert(schema.product).values([
+      { officialName: "Tomate perita", unit: "KG", active: true },
+      { officialName: "Pepino", unit: "UNIT", active: true },
+    ]);
 
     const customerRows = await db
       .insert(schema.customer)
@@ -122,6 +131,19 @@ describe.skipIf(!testDatabaseUrl)("Order modification (integration)", () => {
     expect(ordersAfterConfirm.length).toBe(1);
     expect(ordersAfterConfirm[0]?.status).toBe("CONFIRMED");
     expect(ordersAfterConfirm[0]?.version).toBe(1);
+    const conversationAfterConfirm = expectRow(
+      await handle.db
+        .select()
+        .from(schema.conversation)
+        .where(eq(schema.conversation.phoneE164, customerPhone)),
+      "conversation after confirmation",
+    );
+    expect(conversationAfterConfirm.contextJson).toEqual({
+      lastOrderId: ordersAfterConfirm[0]?.id,
+      lastOrderNumber: ordersAfterConfirm[0]?.orderNumber,
+      fulfillingBranchId: branchId,
+      confirmedAt: expect.any(String),
+    });
 
     channel.sendText.mockClear();
 
@@ -163,5 +185,52 @@ describe.skipIf(!testDatabaseUrl)("Order modification (integration)", () => {
     const lastCall = channel.sendText.mock.calls[channel.sendText.mock.calls.length - 1];
     const sentText = String(lastCall?.[1] ?? "");
     expect(sentText).toMatch(/Actualicé|resumen/i);
+
+    // Reconfirm the replacement, then append without discarding its items.
+    await handleCustomerMessage(deps, customerPhone, "wa-m-5", "text", "sí", undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: MOCK_APPEND_RESPONSE } }] }),
+        text: async () => MOCK_APPEND_RESPONSE,
+      })),
+    );
+    await handleCustomerMessage(
+      deps,
+      customerPhone,
+      "wa-m-6",
+      "text",
+      "agregame 3 pepinos",
+      undefined,
+    );
+
+    const appendedOrder = expectRow(
+      await handle.db.select().from(schema.order).where(eq(schema.order.customerId, customerId)),
+      "appended order",
+    );
+    expect(appendedOrder.version).toBe(3);
+    const appendedItems = await handle.db
+      .select()
+      .from(schema.orderItem)
+      .where(eq(schema.orderItem.orderId, appendedOrder.id));
+    expect(appendedItems).toHaveLength(2);
+    expect(appendedItems.map((item) => Number(item.quantity)).sort()).toEqual([2, 3]);
+    const pendingConversation = expectRow(
+      await handle.db
+        .select()
+        .from(schema.conversation)
+        .where(eq(schema.conversation.phoneE164, customerPhone)),
+      "pending appended order",
+    );
+    expect(pendingConversation.contextJson).toEqual({
+      pendingOrderId: appendedOrder.id,
+      pendingConfirmation: true,
+    });
+    expect(channel.sendText).toHaveBeenLastCalledWith(
+      customerPhone,
+      expect.stringContaining("3 u Pepino"),
+    );
   });
 });

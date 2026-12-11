@@ -32,6 +32,61 @@ export interface CustomerDeps {
 
 const CONFIRM_WORDS = new Set(["sí", "si", "s", "yes", "ok", "dale", "confirmo", "correcto"]);
 const REJECT_WORDS = new Set(["no", "n", "cancelar", "cancela", "anular"]);
+const POST_ORDER_TTL_MS = 30 * 60 * 1000;
+
+interface PostOrderState {
+  readonly lastOrderId: string;
+  readonly lastOrderNumber: number;
+  readonly fulfillingBranchId: string;
+  readonly confirmedAt: string;
+}
+
+function normalizeFollowup(message: string): string {
+  return message
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .replace(/[¡!¿?.,;:]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function activePostOrder(context: Record<string, unknown>): PostOrderState | null {
+  const { lastOrderId, lastOrderNumber, fulfillingBranchId, confirmedAt } = context;
+  if (
+    typeof lastOrderId !== "string" ||
+    typeof lastOrderNumber !== "number" ||
+    typeof fulfillingBranchId !== "string" ||
+    typeof confirmedAt !== "string"
+  ) {
+    return null;
+  }
+  const age = Date.now() - new Date(confirmedAt).getTime();
+  if (!Number.isFinite(age) || age < 0 || age > POST_ORDER_TTL_MS) return null;
+  return { lastOrderId, lastOrderNumber, fulfillingBranchId, confirmedAt };
+}
+
+function isThanksOrSmallTalk(normalized: string): boolean {
+  if (/\bgracias\b/.test(normalized)) return true;
+  return /^(?:perfecto|genial|buenisimo|dale|ok|okay|listo|muy bien|todo bien|como estas|como andas)$/.test(
+    normalized,
+  );
+}
+
+function isAppendRequest(normalized: string): boolean {
+  return /\b(?:agrega\w*|suma\w*|anade\w*|anadir|pone\w*)\b/.test(normalized);
+}
+
+function isFreshOrderRequest(normalized: string): boolean {
+  return (
+    /\b(?:nuevo|nueva|otro|otra)\s+pedido\b/.test(normalized) ||
+    /^(?:quiero|quisiera|necesito|haceme|armame)\b.*\bpedido\b/.test(normalized)
+  );
+}
+
+function isExistingOrderCommand(normalized: string): boolean {
+  return /\b(?:cancelar|cancela|anular|modificar|cambiar)\b/.test(normalized);
+}
 
 /**
  * Handles an inbound message from a customer.
@@ -257,10 +312,17 @@ export async function handleCustomerMessage(
 
       const orderNumber = await confirmOrder(deps.database, pendingOrderId);
 
-      // Clear pending state.
+      // Keep a short-lived route to the order that was just confirmed.
       await deps.database
         .update(schema.conversation)
-        .set({ contextJson: {} })
+        .set({
+          contextJson: {
+            lastOrderId: pendingOrderId,
+            lastOrderNumber: orderNumber,
+            fulfillingBranchId: preOrder?.fulfillingBranchId ?? preOrder?.preferredBranchId ?? "",
+            confirmedAt: new Date().toISOString(),
+          },
+        })
         .where(eq(schema.conversation.id, conversation.id));
 
       // Get payment method for message.
@@ -336,6 +398,32 @@ export async function handleCustomerMessage(
   if (queryResponse) {
     await deps.channel.sendText(phoneE164, queryResponse);
     return;
+  }
+
+  // Route post-confirmation follow-ups before they can fall through to the new-order parser.
+  const postOrder = activePostOrder(context);
+  if (postOrder) {
+    const normalized = normalizeFollowup(messageText);
+    if (isThanksOrSmallTalk(normalized)) {
+      await deps.channel.sendText(phoneE164, "¡De nada! Cualquier cosa, avisame.");
+      return;
+    }
+    if (isAppendRequest(normalized)) {
+      await appendToConfirmedOrder(deps, phoneE164, conversation.id, postOrder, messageText);
+      return;
+    }
+    if (isFreshOrderRequest(normalized)) {
+      await deps.database
+        .update(schema.conversation)
+        .set({ contextJson: {} })
+        .where(eq(schema.conversation.id, conversation.id));
+    } else if (!isExistingOrderCommand(normalized)) {
+      await deps.channel.sendText(
+        phoneE164,
+        `¿Querés agregar productos al pedido #${postOrder.lastOrderNumber} o empezar un pedido nuevo? Para agregar, escribime por ejemplo "agregame 1 kg de tomate"; para uno nuevo, escribime "nuevo pedido".`,
+      );
+      return;
+    }
   }
 
   // Check for modification/cancellation of existing order.
@@ -628,6 +716,70 @@ export async function handleCustomerMessage(
     .update(schema.conversation)
     .set({ contextJson: { pendingOrderId: orderId, pendingConfirmation: true } })
     .where(eq(schema.conversation.id, conversation.id));
+}
+
+async function appendToConfirmedOrder(
+  deps: CustomerDeps,
+  phoneE164: string,
+  conversationId: string,
+  postOrder: PostOrderState,
+  messageText: string,
+): Promise<void> {
+  const parsed = await parseCustomerOrderWithFallback(deps, phoneE164, messageText);
+  if (!parsed) return;
+  const mappedItems = await mapParsedItemsToProducts(deps.database, parsed.items);
+  if (mappedItems.length === 0) {
+    await deps.channel.sendText(
+      phoneE164,
+      `No pude identificar qué productos querés agregar al pedido #${postOrder.lastOrderNumber}. Escribime, por ejemplo, "agregame 1 kg de tomate".`,
+    );
+    return;
+  }
+
+  const items = mappedItems.map((item) => ({
+    productId: item.productId,
+    quantity: item.quantity,
+    unit: item.unit,
+  }));
+  const validation = await validateOrder(deps.database, postOrder.fulfillingBranchId, items);
+  if (!validation.valid) {
+    await deps.channel.sendText(phoneE164, validation.errors.join("\n"));
+    await void notifyStaffAboutIssue(
+      deps.database,
+      deps.channel,
+      postOrder.fulfillingBranchId,
+      validation.unavailableItems as string[],
+    );
+    return;
+  }
+
+  await modifyOrder(deps.database, postOrder.lastOrderId, {
+    items: mappedItems.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      unit: item.unit,
+      requestedText: item.productName,
+    })),
+    itemMode: "append",
+  });
+  if (validation.derivedBranchId) {
+    await deps.database
+      .update(schema.order)
+      .set({ fulfillingBranchId: validation.derivedBranchId, derived: true })
+      .where(eq(schema.order.id, postOrder.lastOrderId));
+  }
+
+  const summary = await formatOrderSummary(deps.database, postOrder.lastOrderId);
+  await deps.channel.sendText(
+    phoneE164,
+    `Actualicé tu pedido #${postOrder.lastOrderNumber}. Te confirmo el resumen:\n${summary}\n¿Está todo bien? Respondé sí para confirmar.`,
+  );
+  await deps.database
+    .update(schema.conversation)
+    .set({
+      contextJson: { pendingOrderId: postOrder.lastOrderId, pendingConfirmation: true },
+    })
+    .where(eq(schema.conversation.id, conversationId));
 }
 
 async function parseCustomerOrderWithFallback(

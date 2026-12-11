@@ -43,6 +43,26 @@ describe.skipIf(!testDatabaseUrl)("Customer questions (integration)", () => {
       "branch",
     ).id;
     await handle.db.insert(schema.product).values({ officialName: "Tomate perita", unit: "KG" });
+    await handle.db.insert(schema.business).values({
+      name: "La Verdu",
+      phoneE164: "+5491100009999",
+    });
+    const paymentMethods = await handle.db
+      .insert(schema.paymentMethod)
+      .values([
+        { code: "CASH", label: "Efectivo", active: true },
+        { code: "TRANSFER", label: "Transferencia", active: true },
+        { code: "MERCADO_PAGO", label: "Mercado Pago", active: false },
+        { code: "CURRENT_ACCOUNT", label: "Cuenta corriente", active: true },
+      ])
+      .returning();
+    await handle.db.insert(schema.branchPaymentMethod).values(
+      paymentMethods.map((method) => ({
+        branchId,
+        paymentMethodId: method.id,
+        enabled: method.code !== "CURRENT_ACCOUNT",
+      })),
+    );
     const customers = await handle.db
       .insert(schema.customer)
       .values([
@@ -159,7 +179,7 @@ describe.skipIf(!testDatabaseUrl)("Customer questions (integration)", () => {
       "Hola Cristian cuando me llega el pedido?",
     );
     expect(response).toBe(
-      `Tu pedido #${latest.orderNumber} está listo. Horario de entrega: 18:30.`,
+      `Tu pedido #${latest.orderNumber} está listo. Horario de entrega: 18:30. Los horarios habituales de entrega son después de las 12:00 (mediodía), 14:00 y 16:30. Para confirmar el ETA final, hacé una llamada telefónica común (no WhatsApp) al +5491100009999.`,
     );
     expect(response).not.toContain(`#${older.orderNumber}`);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -180,6 +200,36 @@ describe.skipIf(!testDatabaseUrl)("Customer questions (integration)", () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it.each(["¿Cuándo llega?", "¿Cuánto tarda?"])(
+    "answers a generic ETA question without inventing a final time: %s",
+    async (text) => {
+      const order = await insertConfirmedOrder({
+        fulfillment: "DELIVERY",
+        confirmedAt: new Date("2026-01-02T12:00:00Z"),
+        prepStatus: "PENDING",
+      });
+
+      expect(await send(customerPhone, `query-generic-eta-${text}`, text)).toBe(
+        `Tu pedido #${order.orderNumber} está confirmado y pendiente de preparación. Todavía no tiene un horario de entrega cargado. Los horarios habituales de entrega son después de las 12:00 (mediodía), 14:00 y 16:30. Para confirmar el ETA final, hacé una llamada telefónica común (no WhatsApp) al +5491100009999.`,
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["¿Cómo pago?", "¿Qué medios de pago tienen?"])(
+    "answers generic payment questions with only active and enabled methods: %s",
+    async (text) => {
+      await insertConfirmedOrder({
+        fulfillment: "DELIVERY",
+        confirmedAt: new Date("2026-01-02T12:00:00Z"),
+      });
+      expect(await send(customerPhone, `query-payment-${text}`, text)).toBe(
+        "Los medios de pago disponibles son: Efectivo, Transferencia.",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("answers pickup status with the recorded pickup time", async () => {
     const order = await insertConfirmedOrder({

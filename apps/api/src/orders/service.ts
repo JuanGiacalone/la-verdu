@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 
@@ -223,6 +223,7 @@ export async function modifyOrder(
     deliveryAddress?: string;
     paymentMethodId?: string;
     notes?: string;
+    itemMode?: "replace" | "append";
   },
 ): Promise<number> {
   // Get current order.
@@ -254,9 +255,11 @@ export async function modifyOrder(
     })
     .where(eq(schema.order.id, orderId));
 
-  // Replace items if provided.
+  // Replace items by default; post-order follow-ups can explicitly append them.
   if (changes.items) {
-    await db.delete(schema.orderItem).where(eq(schema.orderItem.orderId, orderId));
+    if (changes.itemMode !== "append") {
+      await db.delete(schema.orderItem).where(eq(schema.orderItem.orderId, orderId));
+    }
     for (const item of changes.items) {
       await db.insert(schema.orderItem).values({
         orderId,
@@ -328,7 +331,7 @@ export async function findLatestOrder(db: Database, customerId: string): Promise
     .select({ id: schema.order.id })
     .from(schema.order)
     .where(and(eq(schema.order.customerId, customerId), eq(schema.order.status, "CONFIRMED")))
-    .orderBy(schema.order.confirmedAt)
+    .orderBy(desc(schema.order.confirmedAt), desc(schema.order.orderNumber))
     .limit(1);
 
   return rows[0]?.id ?? null;

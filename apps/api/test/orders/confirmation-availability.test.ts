@@ -213,7 +213,19 @@ describe("confirmation-time availability revalidation", () => {
 
     expect(mocks.validateOrder).toHaveBeenCalledTimes(1);
     expect(mocks.confirmOrder).toHaveBeenCalledWith(deps.database, "order-1");
-    expect(updates).toEqual([{ table: schema.conversation, values: { contextJson: {} } }]);
+    expect(updates).toEqual([
+      {
+        table: schema.conversation,
+        values: {
+          contextJson: {
+            lastOrderId: "order-1",
+            lastOrderNumber: 42,
+            fulfillingBranchId: branch.id,
+            confirmedAt: expect.any(String),
+          },
+        },
+      },
+    ]);
     expect(channel.sendText).toHaveBeenCalledWith(
       phone,
       "Listo, tu pedido #42 quedó confirmado. Pagás con Efectivo al retirar. Los precios son referenciales y pueden cambiar. El total final lo define el peso en la balanza.",
