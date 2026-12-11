@@ -57,7 +57,7 @@ export async function geminiGenerate(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts }],
-        generationConfig: { temperature: 0 },
+        generationConfig: { temperature: 0, thinking_level: low },
       }),
     });
   } catch (cause) {

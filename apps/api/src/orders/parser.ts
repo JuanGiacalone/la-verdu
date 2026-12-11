@@ -6,6 +6,60 @@ import { joinUrl } from "../http/url.js";
 import { GeminiCallError, geminiGenerate } from "../llm/gemini.js";
 
 const AGENT_NOTES_LIMIT = 4000;
+const PRODUCT_SYNONYMS: Readonly<Record<string, string>> = {
+  verdurita: "Verdura P/Sopa",
+};
+const WEIGHT_TOKEN_PATTERN = /(?:^|[^a-z])(kilogramos?|kilos?|kgs?|k)(?:$|[^a-z])/;
+const VAGUE_QUANTITY_PATTERN = /\bun poco de\b/;
+
+function normalizeText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function simplifyWords(value: string): string {
+  return normalizeText(value).replace(/\b([a-z]+)s\b/g, "$1");
+}
+
+function findProductClause(message: string, productName: string): string | undefined {
+  const normalizedName = normalizeText(productName);
+  const hints = [
+    normalizedName,
+    ...Object.entries(PRODUCT_SYNONYMS)
+      .filter(([, official]) => normalizeText(official) === normalizedName)
+      .map(([alias]) => normalizeText(alias)),
+    normalizeText(productName).split(" ")[0] ?? "",
+  ]
+    .filter(Boolean)
+    .map(simplifyWords);
+  const clauses = normalizeText(message)
+    .split(/,|;|\n|\s+y\s+|\s+pero\s+|\s+mas\s+/)
+    .map(simplifyWords);
+  return clauses.find((clause) => hints.some((hint) => clause.includes(hint)));
+}
+
+/**
+ * Everything is sold by unit unless the customer names a weight next to the product.
+ * A vague "un poco de X" is one unit.
+ */
+export function resolveParsedItem(
+  message: string,
+  productName: string,
+  quantity: number,
+  unit: ParsedOrderItem["unit"],
+): { quantity: number; unit: ParsedOrderItem["unit"] } {
+  const clause = findProductClause(message, productName);
+  if (!clause) return { quantity: quantity || 1, unit };
+  if (VAGUE_QUANTITY_PATTERN.test(clause)) return { quantity: 1, unit: "UNIT" };
+  return {
+    quantity: quantity || 1,
+    unit: WEIGHT_TOKEN_PATTERN.test(clause) ? "KG" : "UNIT",
+  };
+}
 const SAFE_ERROR_CAUSE_CODES = new Set([
   "EAI_AGAIN",
   "EADDRNOTAVAIL",
@@ -55,7 +109,16 @@ export async function parseCustomerOrder(
 
   try {
     const products = await db.select().from(schema.product).where(eq(schema.product.active, true));
-    const productList = products.map((p) => `${p.officialName} (${p.unit})`).join(", ");
+    const productList = products
+      .map((p) => {
+        const synonyms = Object.entries(PRODUCT_SYNONYMS)
+          .filter(([, official]) => normalizeText(official) === normalizeText(p.officialName))
+          .map(([alias]) => alias);
+        return synonyms.length > 0
+          ? `${p.officialName} (${p.unit}; también ${synonyms.map((alias) => `"${alias}"`).join(", ")})`
+          : `${p.officialName} (${p.unit})`;
+      })
+      .join(", ");
     const businessRows = await db
       .select({ agentNotes: schema.business.agentNotes })
       .from(schema.business)
@@ -81,12 +144,15 @@ Formato de respuesta (JSON):
 }
 
 Reglas:
+- Regla general: todo se vende por unidad. Usá unit "KG" solo si el cliente dice "k", "kg", "kilo" o "kilos" cerca del producto; si no, unit "UNIT", aunque el catálogo indique Peso.
 - "un kilo", "1 kg", "un kilo y medio" → quantity en kg (1, 1.5).
 - "medio kilo" → 0.5.
 - "una unidad", "2 unidades" → unit "UNIT".
 - Productos contables sin peso: "un tomate" -> quantity 1, unit "UNIT"; "dos pepinos" -> quantity 2, unit "UNIT". No los conviertas a kg.
-- "un atado" -> unit "BUNCH".
-- "una docena" → 12 unidades.
+- "2 lechugas repolladas" -> quantity 2, unit "UNIT"; "lechuga repollada 1 kg" -> quantity 1, unit "KG".
+- "un atado" -> unit "UNIT"; "una docena" -> quantity 12, unit "UNIT".
+- "un poco de X" -> quantity 1, unit "UNIT".
+- "verdurita" -> "Verdura P/Sopa".
 - Si no se especifica cantidad, asumí 1.
 - Si el cliente dice "retiro" o "paso a buscar" → fulfillment PICKUP.
 - Si dice "envío", "domicilio", "traeme" → fulfillment DELIVERY.
@@ -154,22 +220,23 @@ Reglas:
 
     const items: ParsedOrderItem[] = [];
     for (const item of parsed.items ?? []) {
-      const product = products.find(
-        (p) => p.officialName.toLowerCase() === item.productName.toLowerCase(),
-      );
-      const resolved =
-        product ??
-        products.find((p) => p.officialName.toLowerCase().includes(item.productName.toLowerCase()));
-      if (!resolved) continue;
+      const normalizedName = normalizeText(item.productName);
+      const candidate = PRODUCT_SYNONYMS[normalizedName] ?? item.productName;
+      const normalizedCandidate = normalizeText(candidate);
+      const product =
+        products.find((p) => normalizeText(p.officialName) === normalizedCandidate) ??
+        products.find((p) => normalizeText(p.officialName).includes(normalizedCandidate));
+      if (!product) continue;
 
-      const unit = ["KG", "UNIT", "BUNCH"].includes(item.unit)
+      const parsedUnit = ["KG", "UNIT", "BUNCH"].includes(item.unit)
         ? (item.unit as "KG" | "UNIT" | "BUNCH")
-        : (resolved.unit as "KG" | "UNIT" | "BUNCH");
+        : (product.unit as "KG" | "UNIT" | "BUNCH");
+      const resolved = resolveParsedItem(message, product.officialName, item.quantity, parsedUnit);
 
       items.push({
-        productName: resolved.officialName,
-        quantity: item.quantity || 1,
-        unit,
+        productName: product.officialName,
+        quantity: resolved.quantity,
+        unit: resolved.unit,
       });
     }
 

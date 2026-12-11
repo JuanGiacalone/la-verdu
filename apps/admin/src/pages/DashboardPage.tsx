@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   getCustomer,
@@ -16,6 +16,53 @@ import type {
   Order,
   OrderSummary,
 } from "../api/types.js";
+
+const ORDER_STATUS_LABELS: Record<Order["status"], string> = {
+  CONFIRMED: "confirmado",
+  DRAFT: "borrador",
+  CANCELLED: "cancelado",
+};
+
+const ORDER_DATE_FORMAT = new Intl.DateTimeFormat("es-AR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const ORDER_DAY_FORMAT = new Intl.DateTimeFormat("es-AR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+export type RecentOrderDayGroup = { label: string; orders: Order[] };
+
+export function groupRecentOrdersByDay(
+  orders: Order[],
+  now: Date = new Date(),
+): RecentOrderDayGroup[] {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
+  const groups = new Map<number, RecentOrderDayGroup>();
+
+  for (const order of orders) {
+    const createdAt = new Date(order.createdAt);
+    const day = new Date(
+      createdAt.getFullYear(),
+      createdAt.getMonth(),
+      createdAt.getDate(),
+    ).getTime();
+    const label =
+      day === today ? "Hoy" : day === yesterday ? "Ayer" : ORDER_DAY_FORMAT.format(new Date(day));
+    const group = groups.get(day) ?? { label, orders: [] };
+    group.orders.push(order);
+    groups.set(day, group);
+  }
+
+  return [...groups.entries()].sort(([a], [b]) => b - a).map(([, group]) => group);
+}
 
 export function selectRecentOrders(orders: Order[]): Order[] {
   return [...orders]
@@ -145,28 +192,56 @@ export function DashboardPage() {
 
       <section>
         <h2 className="text-lg font-bold mb-3">Pedidos recientes</h2>
-        <div className="bg-white border border-slate-300 rounded-xl overflow-hidden shadow-sm">
-          <table className="w-full text-sm">
-            <thead className="bg-brand-50">
-              <tr>
-                <th className="text-left p-3 font-bold text-brand-900">#</th>
-                <th className="text-left p-3 font-bold text-brand-900">Cliente</th>
-                <th className="text-left p-3 font-bold text-brand-900">Dirección</th>
-                <th className="text-left p-3 font-bold text-brand-900">Sucursal</th>
-                <th className="text-left p-3 font-bold text-brand-900">Total</th>
-                <th className="text-left p-3 font-bold text-brand-900">Estado</th>
-                <th className="text-left p-3 font-bold text-brand-900">Hora</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recent.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-4 text-center text-slate-500">
-                    Sin pedidos recientes.
+        <RecentOrdersTable orders={recent} customers={customers} branches={branches} />
+      </section>
+    </div>
+  );
+}
+
+export function RecentOrdersTable({
+  orders,
+  customers,
+  branches,
+}: {
+  orders: Order[];
+  customers: Customer[];
+  branches: Branch[];
+}) {
+  const groups = groupRecentOrdersByDay(orders);
+
+  return (
+    <div className="bg-white border border-slate-300 rounded-xl overflow-hidden shadow-sm">
+      <table className="w-full text-sm">
+        <thead className="bg-brand-50">
+          <tr>
+            <th className="text-left p-3 font-bold text-brand-900">#</th>
+            <th className="text-left p-3 font-bold text-brand-900">Cliente</th>
+            <th className="text-left p-3 font-bold text-brand-900">Dirección</th>
+            <th className="text-left p-3 font-bold text-brand-900">Sucursal</th>
+            <th className="text-left p-3 font-bold text-brand-900">Estado</th>
+            <th className="text-left p-3 font-bold text-brand-900">Fecha</th>
+          </tr>
+        </thead>
+        <tbody>
+          {orders.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="p-4 text-center text-slate-500">
+                Sin pedidos recientes.
+              </td>
+            </tr>
+          ) : (
+            groups.map((group, groupIndex) => (
+              <Fragment key={group.label}>
+                <tr
+                  className={`bg-brand-100 text-brand-900 ${
+                    groupIndex > 0 ? "border-t-2 border-slate-300" : ""
+                  }`}
+                >
+                  <td colSpan={6} className="p-2 px-3 text-xs font-bold uppercase tracking-wide">
+                    {group.label}
                   </td>
                 </tr>
-              ) : (
-                recent.map((o: Order) => {
+                {group.orders.map((o: Order) => {
                   const customer = customers.find((c) => c.id === o.customerId);
                   const branchId = o.fulfillingBranchId ?? o.preferredBranchId;
                   const branch = branches.find((b) => b.id === branchId);
@@ -179,7 +254,6 @@ export function DashboardPage() {
                         {o.deliveryAddressSnapshot ?? customer?.addressText ?? "—"}
                       </td>
                       <td className="p-3">{branch?.shortName ?? "—"}</td>
-                      <td className="p-3">—</td>
                       <td className="p-3">
                         <span
                           className={`inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
@@ -190,27 +264,18 @@ export function DashboardPage() {
                                 : "bg-slate-200 text-slate-700"
                           }`}
                         >
-                          {o.status === "CONFIRMED"
-                            ? "confirmado"
-                            : o.status === "DRAFT"
-                              ? "borrador"
-                              : o.status.toLowerCase()}
+                          {ORDER_STATUS_LABELS[o.status]}
                         </span>
                       </td>
-                      <td className="p-3">
-                        {new Date(o.createdAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </td>
+                      <td className="p-3">{ORDER_DATE_FORMAT.format(new Date(o.createdAt))}</td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                })}
+              </Fragment>
+            ))
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }

@@ -61,7 +61,96 @@ describe("parseCustomerOrder", () => {
       .messages[0]?.content;
     expect(prompt).toContain('"un tomate" -> quantity 1, unit "UNIT"');
     expect(prompt).toContain('"dos pepinos" -> quantity 2, unit "UNIT"');
-    expect(prompt).toContain('"un atado" -> unit "BUNCH"');
+    expect(prompt).toContain('"un atado" -> unit "UNIT"');
+    expect(prompt).toContain('"un poco de X" -> quantity 1, unit "UNIT"');
+  });
+
+  it("defaults to units unless the message says k or kg, even when the catalog says KG", async () => {
+    const { database } = createParserDatabase(
+      [
+        { officialName: "Lechuga Repollada", unit: "KG" },
+        { officialName: "Papa", unit: "KG" },
+      ],
+      null,
+    );
+    const fetchMock = successfulFetch({
+      items: [
+        { productName: "Lechuga Repollada", quantity: 2, unit: "KG" },
+        { productName: "Papa", quantity: 1, unit: "KG" },
+      ],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await parseCustomerOrder(
+      "http://llm.test",
+      "",
+      "model-test",
+      "2 lechugas repolladas, papa 1kg",
+      database,
+    );
+
+    expect(result.items).toEqual([
+      { productName: "Lechuga Repollada", quantity: 2, unit: "UNIT" },
+      { productName: "Papa", quantity: 1, unit: "KG" },
+    ]);
+  });
+
+  it("keeps 'un kilo de papa' as kg and treats atado and docena as units", async () => {
+    const { database } = createParserDatabase(
+      [
+        { officialName: "Papa", unit: "KG" },
+        { officialName: "Acelga", unit: "UNIT" },
+        { officialName: "Tomate perita", unit: "KG" },
+      ],
+      null,
+    );
+    vi.stubGlobal(
+      "fetch",
+      successfulFetch({
+        items: [
+          { productName: "Papa", quantity: 1, unit: "KG" },
+          { productName: "Acelga", quantity: 1, unit: "BUNCH" },
+          { productName: "Tomate perita", quantity: 12, unit: "BUNCH" },
+        ],
+      }),
+    );
+
+    const result = await parseCustomerOrder(
+      "http://llm.test",
+      "",
+      "model-test",
+      "un kilo de papa, un atado de acelga y una docena de tomates",
+      database,
+    );
+
+    expect(result.items).toEqual([
+      { productName: "Papa", quantity: 1, unit: "KG" },
+      { productName: "Acelga", quantity: 1, unit: "UNIT" },
+      { productName: "Tomate perita", quantity: 12, unit: "UNIT" },
+    ]);
+  });
+
+  it("maps 'un poco de verdurita' to one unit of Verdura P/Sopa", async () => {
+    const { database } = createParserDatabase(
+      [{ officialName: "Verdura P/Sopa", unit: "KG" }],
+      null,
+    );
+    vi.stubGlobal(
+      "fetch",
+      successfulFetch({
+        items: [{ productName: "verdurita", quantity: 3, unit: "KG" }],
+      }),
+    );
+
+    const result = await parseCustomerOrder(
+      "http://llm.test",
+      "",
+      "model-test",
+      "un poco de verdurita",
+      database,
+    );
+
+    expect(result.items).toEqual([{ productName: "Verdura P/Sopa", quantity: 1, unit: "UNIT" }]);
   });
 
   it("includes bounded business guidance while preserving catalog and current-message behavior", async () => {
