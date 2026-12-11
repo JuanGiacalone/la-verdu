@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppConfig } from "../../src/config.js";
 import { handleCustomerMessage } from "../../src/customers/handler.js";
@@ -392,6 +392,14 @@ describe.skipIf(!testDatabaseUrl)("Customer order confirmation (integration)", (
     );
     const products = await handle.db.select().from(schema.product);
     const today = new Date().toISOString().split("T")[0] ?? "";
+    await handle.db
+      .delete(schema.branchProductDay)
+      .where(
+        and(
+          inArray(schema.branchProductDay.branchId, [branchId, derivedBranch.id]),
+          eq(schema.branchProductDay.businessDate, today),
+        ),
+      );
     await handle.db.insert(schema.branchProductDay).values(
       products.flatMap((product) => [
         {
