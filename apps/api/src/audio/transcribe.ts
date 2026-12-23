@@ -3,7 +3,7 @@ import type { WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { recordDiagnostic } from "../diagnostics.js";
-import { geminiTranscribe } from "../llm/gemini.js";
+import { type GeminiThinkingLevel, geminiTranscribe } from "../llm/gemini.js";
 
 export const MAX_AUDIO_DURATION_SECONDS = 120;
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
@@ -36,6 +36,7 @@ export interface AudioTranscriptionDeps {
   readonly channel: WhatsAppChannel;
   readonly llmApiKey: string;
   readonly llmModel: string;
+  readonly llmThinkingLevel?: GeminiThinkingLevel;
   readonly downloadTimeoutMs?: number;
 }
 
@@ -164,7 +165,11 @@ export async function transcribeWhatsAppAudio(
 
     let transcript: string;
     try {
-      transcript = (await geminiTranscribe(deps.llmApiKey, deps.llmModel, audio, mimeType)).trim();
+      transcript = (
+        await geminiTranscribe(deps.llmApiKey, deps.llmModel, audio, mimeType, {
+          thinkingLevel: deps.llmThinkingLevel,
+        })
+      ).trim();
     } catch {
       throw new AudioTranscriptionError("transcription_failed");
     }

@@ -22,6 +22,7 @@ const config: AppConfig = {
   llmBaseUrl: "http://localhost:8082",
   llmApiKey: "",
   llmModel: "llm-stub",
+  llmThinkingLevel: "high",
   sttBaseUrl: "http://localhost:8083",
   sttApiKey: "",
   sttModel: "stt-stub",

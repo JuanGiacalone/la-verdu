@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GEMINI_THINKING_LEVELS, type GeminiThinkingLevel } from "./llm/gemini.js";
 import { normalizePrinterTarget, parsePrinterTarget } from "./printing/target.js";
 
 export class ConfigError extends Error {
@@ -22,6 +23,7 @@ export interface AppConfig {
   readonly llmBaseUrl: string;
   readonly llmApiKey: string;
   readonly llmModel: string;
+  readonly llmThinkingLevel: GeminiThinkingLevel;
   readonly sttBaseUrl: string;
   readonly sttApiKey: string;
   readonly sttModel: string;
@@ -59,6 +61,7 @@ const envSchema = z.object({
   CHAT_BASE_URL: z.string().default("http://localhost:8082"),
   CHAT_API_KEY: z.string().default(""),
   CHAT_MODEL: z.string().default("llm-stub"),
+  CHAT_THINKING_LEVEL: z.enum(GEMINI_THINKING_LEVELS).default("high"),
   STT_BASE_URL: z.string().default("http://localhost:8083"),
   STT_API_KEY: z.string().default(""),
   STT_MODEL: z.string().default("stt-stub"),
@@ -99,6 +102,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     llmBaseUrl: values.CHAT_BASE_URL,
     llmApiKey: values.CHAT_API_KEY,
     llmModel: values.CHAT_MODEL,
+    llmThinkingLevel: values.CHAT_THINKING_LEVEL,
     sttBaseUrl: values.STT_BASE_URL,
     sttApiKey: values.STT_API_KEY,
     sttModel: values.STT_MODEL,

@@ -37,7 +37,7 @@ describe("geminiGenerate", () => {
     });
   });
 
-  it("sends the configured low thinking level in the generation config", async () => {
+  it("defaults to the high thinking level in the generation config", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -51,7 +51,26 @@ describe("geminiGenerate", () => {
     const body = JSON.parse(request.body as string) as {
       generationConfig: { thinking_level: string };
     };
-    expect(body.generationConfig.thinking_level).toBe("low");
+    expect(body.generationConfig.thinking_level).toBe("high");
+  });
+
+  it("sends the requested thinking level in the generation config", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await geminiGenerate("secret-key", "gemini-3.5-flash-lite", "prompt", [{ text: "hola" }], {
+      thinkingLevel: "xhigh",
+    });
+
+    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(request.body as string) as {
+      generationConfig: { thinking_level: string };
+    };
+    expect(body.generationConfig.thinking_level).toBe("xhigh");
   });
 
   it("still returns text from a well-formed response", async () => {

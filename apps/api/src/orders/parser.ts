@@ -3,7 +3,7 @@ import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { recordDiagnostic } from "../diagnostics.js";
 import { joinUrl } from "../http/url.js";
-import { GeminiCallError, geminiGenerate } from "../llm/gemini.js";
+import { GeminiCallError, type GeminiThinkingLevel, geminiGenerate } from "../llm/gemini.js";
 
 const AGENT_NOTES_LIMIT = 4000;
 const PRODUCT_SYNONYMS: Readonly<Record<string, string>> = {
@@ -103,6 +103,7 @@ export async function parseCustomerOrder(
   db: Database,
   audioBuffer?: Buffer,
   audioMimeType?: string,
+  thinkingLevel?: GeminiThinkingLevel,
 ): Promise<ParsedOrder> {
   let stage: ParserStage = "catalog";
   let responseStatus: number | undefined;
@@ -163,10 +164,16 @@ Reglas:
     let content = "{}";
     stage = "request";
     if (audioBuffer) {
-      content = await geminiGenerate(apiKey, model, systemPrompt, [
-        { audio: { data: audioBuffer, mimeType: audioMimeType ?? "audio/ogg" } },
-        { text: message || "El audio contiene el pedido del cliente." },
-      ]);
+      content = await geminiGenerate(
+        apiKey,
+        model,
+        systemPrompt,
+        [
+          { audio: { data: audioBuffer, mimeType: audioMimeType ?? "audio/ogg" } },
+          { text: message || "El audio contiene el pedido del cliente." },
+        ],
+        { thinkingLevel },
+      );
     } else {
       let response: Awaited<ReturnType<typeof fetch>>;
       try {

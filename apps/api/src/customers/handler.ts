@@ -3,6 +3,7 @@ import { transcribeWhatsAppAudio } from "../audio/transcribe.js";
 import type { WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import type { GeminiThinkingLevel } from "../llm/gemini.js";
 import {
   mapParsedItemsToProducts,
   type ParsedOrder,
@@ -28,6 +29,7 @@ export interface CustomerDeps {
   readonly llmBaseUrl: string;
   readonly llmApiKey: string;
   readonly llmModel: string;
+  readonly llmThinkingLevel?: GeminiThinkingLevel;
 }
 
 const CONFIRM_WORDS = new Set(["sí", "si", "s", "yes", "ok", "dale", "confirmo", "correcto"]);
@@ -794,6 +796,9 @@ async function parseCustomerOrderWithFallback(
       deps.llmModel,
       messageText,
       deps.database,
+      undefined,
+      undefined,
+      deps.llmThinkingLevel,
     );
   } catch {
     await deps.channel.sendText(

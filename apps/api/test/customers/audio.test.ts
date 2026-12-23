@@ -100,6 +100,7 @@ function fixture(contextJson: Record<string, unknown> = {}) {
     llmBaseUrl: "http://llm.test",
     llmApiKey: "secret-key",
     llmModel: "gemini-test",
+    llmThinkingLevel: "high",
   };
   return { deps, database, channel, updates };
 }
@@ -146,6 +147,9 @@ describe("customer audio orders", () => {
       "gemini-test",
       "dos pepinos para retirar a las 18",
       deps.database,
+      undefined,
+      undefined,
+      "high",
     );
     expect(mocks.createDraft).toHaveBeenCalledWith(
       deps.database,
@@ -169,6 +173,9 @@ describe("customer audio orders", () => {
       "gemini-test",
       "dos pepinos para retirar a las 18",
       deps.database,
+      undefined,
+      undefined,
+      "high",
     );
     expect(mocks.modifyOrder).toHaveBeenCalledWith(
       deps.database,
@@ -226,6 +233,9 @@ describe("customer audio orders", () => {
       "gemini-test",
       "dos pepinos para retirar a las 18",
       deps.database,
+      undefined,
+      undefined,
+      "high",
     );
     expect(mocks.createDraft).toHaveBeenCalledTimes(1);
   });

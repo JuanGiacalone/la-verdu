@@ -10,6 +10,7 @@ import type { WhatsAppChannel } from "../channels/whatsapp.js";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { joinUrl } from "../http/url.js";
+import type { GeminiThinkingLevel } from "../llm/gemini.js";
 import {
   buildStockReportChanges,
   businessDateInTimezone,
@@ -43,6 +44,7 @@ export interface ConversationDeps {
   readonly llmBaseUrl: string;
   readonly llmApiKey: string;
   readonly llmModel: string;
+  readonly llmThinkingLevel?: GeminiThinkingLevel;
 }
 
 type MessageSource = "audio" | "text";

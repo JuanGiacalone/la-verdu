@@ -12,6 +12,15 @@ export class GeminiCallError extends Error {
   }
 }
 
+export const GEMINI_THINKING_LEVELS = ["low", "medium", "high", "xhigh"] as const;
+
+export type GeminiThinkingLevel = (typeof GEMINI_THINKING_LEVELS)[number];
+
+export interface GeminiGenerateOptions {
+  /** Reasoning effort for the model. Defaults to "high", the model's own default. */
+  thinkingLevel?: GeminiThinkingLevel;
+}
+
 /**
  * Calls Google Gemini's native generateContent endpoint with optional inline
  * audio (base64). Used for the "single-API multimodal" approach where a
@@ -25,6 +34,7 @@ export async function geminiGenerate(
   model: string,
   systemPrompt: string,
   userParts: Array<{ text?: string; audio?: { data: Buffer; mimeType: string } }>,
+  options: GeminiGenerateOptions = {},
 ): Promise<string> {
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY (CHAT_API_KEY) is required for multimodal calls");
@@ -57,7 +67,7 @@ export async function geminiGenerate(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts }],
-        generationConfig: { temperature: 0, thinking_level: "low" },
+        generationConfig: { temperature: 0, thinking_level: options.thinkingLevel ?? "high" },
       }),
     });
   } catch (cause) {
@@ -110,11 +120,13 @@ export async function geminiTranscribe(
   model: string,
   audio: Buffer,
   mimeType: string,
+  options: GeminiGenerateOptions = {},
 ): Promise<string> {
   return geminiGenerate(
     apiKey,
     model,
     "Transcribí el audio a texto en español. Devolvé SOLO el texto transcrito, sin comentarios.",
     [{ audio: { data: audio, mimeType } }],
+    options,
   );
 }

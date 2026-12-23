@@ -60,6 +60,7 @@ function deps(
     channel,
     llmApiKey: "secret-key",
     llmModel: "gemini-test",
+    llmThinkingLevel: "high" as const,
     downloadTimeoutMs,
   };
 }
@@ -110,6 +111,7 @@ describe("WhatsApp audio transcription", () => {
       "gemini-test",
       Buffer.from("opus-audio"),
       "audio/ogg",
+      { thinkingLevel: "high" },
     );
     expect(store.transcripts).toEqual([{ transcript: "dos pepinos" }]);
     expect(store.audits).toHaveLength(1);
@@ -142,6 +144,7 @@ describe("WhatsApp audio transcription", () => {
         "gemini-test",
         expect.any(Buffer),
         mimeType,
+        { thinkingLevel: "high" },
       );
     },
   );
